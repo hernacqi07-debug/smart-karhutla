@@ -1,0 +1,104 @@
+# Smart Karhutla Kalimantan
+
+Aplikasi web pemetaan, antrean respons cepat, pengelolaan patroli, dan pencarian jalur evakuasi **Kebakaran Hutan dan Lahan (KARHUTLA)** di Kalimantan. Dibangun sebagai Proyek Akhir Mata Kuliah **Struktur Data** (S1 Pendidikan Teknologi Informasi, Universitas Negeri Surabaya).
+
+---
+
+## 1. Latar Belakang Masalah & Pihak Terdampak
+
+- **Masalah Nyata**: Kebakaran hutan dan lahan gambut (KARHUTLA) di Kalimantan berulang setiap musim kemarau, menimbulkan kerusakan ekosistem, emisi karbon tinggi, serta kabut asap pekat yang melumpuhkan aktivitas warga dan menutup akses jalan darat.
+- **Pihak Terdampak**:
+  - **Warga Lokal**: terdampak kabut asap (ISPU berbahaya) dan membutuhkan informasi jalur evakuasi yang aman dari penutupan jalan.
+  - **Relawan Lapangan & Manggala Agni**: membutuhkan jadwal patroli rutin di titik rawan gambut serta pemetaan sumber air (*embung*) terdekat menuju titik api.
+  - **Admin / Petugas BPBD**: membutuhkan sistem antrean laporan masuk yang teratur, rekap luas wilayah terbakar secara cepat, dan riwayat aksi yang aman (*undo*).
+
+## 2. Tujuan & Kontribusi Nyata terhadap SDGs
+
+| Tujuan SDGs | Alasan Pemilihan & Kontribusi Nyata Aplikasi |
+| --- | --- |
+| **SDG 13 — Penanganan Perubahan Iklim** | Mempercepat verifikasi laporan warga (`Queue`) dan penentuan rute pemadaman terdekat (`Graph Dijkstra`) untuk menekan durasi kebakaran dan emisi karbon lahan gambut. |
+| **SDG 15 — Ekosistem Daratan** | Memetakan hierarki wilayah terdampak secara terstruktur (`Tree` & `Rekursif`) serta mengoordinasikan jadwal patroli berulang (`Linked List`) untuk melindungi kawasan hutan gambut Kalimantan. |
+| **SDG 11 — Kota & Permukiman Berkelanjutan** | Menyediakan fitur pencarian jalur evakuasi 4-tahap (`Posko → Sumber Air → Titik Api → Evakuasi`) yang otomatis menghindari ruas jalan tertutup asap. |
+
+---
+
+## 3. Arsitektur & Penerapan 6 Struktur Data Wajib + Multi-User DB
+
+Seluruh struktur data diimplementasikan secara manual di folder [`structures/`](structures/) dan terintegrasi langsung dengan database **SQLite Multi-User** ([`database/db.py`](database/db.py)):
+
+| No | Konsep Wajib | Implementasi & File | Fungsi di Aplikasi | Operasi Utama & Kompleksitas |
+| --- | --- | --- | --- | --- |
+| 1 | **Stack (LIFO)** | `ActivityStack` ([`stack.py`](structures/stack.py)) | Riwayat aktivitas petugas & fitur **Undo** aksi terakhir (misal membatalkan verifikasi laporan atau penutupan jalan). | `push` $O(1)$, `pop` $O(1)$, `peek` $O(1)$, `search` $O(n)$, `display` $O(n)$ |
+| 2 | **Queue (FIFO)** | `ReportQueue` ([`queue.py`](structures/queue.py)) | Antrean laporan titik api dari warga agar diproses secara adil berdasarkan urutan waktu masuk. | `enqueue` $O(1)$, `dequeue` $O(1)$, `peek` $O(1)$, `search` $O(n)$, `display` $O(n)$ |
+| 3 | **Linked List** | `PatrolLinkedList` ([`linked_list.py`](structures/linked_list.py)) | Daftar dinamis unit patroli gambut dengan pointer berputar (*repeat*) untuk rotasi jadwal patroli. | `insert_first` $O(1)$, `insert_last` $O(n)$, `delete` $O(n)$, `search` $O(n)$, `next_repeat` $O(1)$ |
+| 4 | **Tree** | `RegionTree` ([`tree.py`](structures/tree.py)) | Hierarki wilayah terdampak (`Pulau Kalimantan → Provinsi → Kab/Kota → Kecamatan → Titik Api`). | `insert` $O(n)$, `delete` $O(n)$, `traverse_preorder_recursive` $O(n)$, `traverse_level_order` $O(n)$ |
+| 5 | **Rekursif** | `RegionTree` & `KarhutlaGraph` | Menelusuri cabang *Tree* untuk menjumlahkan total luas terbakar (ha) dan titik api per provinsi, pencarian wilayah, serta `dfs_recursive` pada *Graph*. | Waktu $O(n)$ / $O(V+E)$, Ruang $O(h)$ call stack |
+| 6 | **Graph** | `KarhutlaGraph` ([`graph.py`](structures/graph.py)) | Pemetaan posko, sumber air (*water*), titik api (*hotspot*), dan lokasi evakuasi beserta bobot jarak (km) & status jalan (*open/blocked*). | `dijkstra_shortest_path` $O((V+E)\log V)$, `dijkstra_multi_waypoint`, `bfs` $O(V+E)$, `dfs_recursive` $O(V+E)$ |
+| 7 | **Database Multi-User** | SQLite ([`db.py`](database/db.py)) | Persistensi data laporan, wilayah, jadwal patroli, graf rute, log aktivitas, dan autentikasi 3 peran (`admin`, `relawan`, `warga`) dengan *password hashing*. | Relasional SQLite + *Role-Based Access Control* |
+
+### Alasan Pemilihan & Perbandingan Struktur Data
+- **Stack vs Queue**: `Queue` (FIFO) dipilih untuk antrean laporan warga agar laporan pertama yang masuk segera ditangani lebih dulu, sedangkan `Stack` (LIFO) dipilih untuk fitur *Undo* karena pembatalan selalu menargetkan aksi paling akhir.
+- **Linked List vs Array Statis**: `PatrolLinkedList` memudahkan penyisipan unit prioritas di awal (`insert_first` $O(1)$), penghapusan dinamis, dan perpindahan giliran berulang (`next_repeat` $O(1)$) tanpa perlu menggeser indeks elemen.
+- **Tree + Rekursif vs Tabel Datar**: `RegionTree` merepresentasikan struktur bertingkat wilayah Indonesia secara alami; fungsi rekursif membuat agregasi luas terbakar dari kecamatan hingga tingkat pulau menjadi ringkas dan modular.
+- **Graph (Adjacency List) vs Matrix**: *Adjacency List* lebih hemat memori ($O(V + E)$) dibanding *Adjacency Matrix* ($O(V^2)$) untuk jaringan jalan Kalimantan yang *sparse*.
+
+---
+
+## 4. Cara Menjalankan Aplikasi
+
+### Prasyarat
+- Python 3.10+
+
+### Langkah Instalasi & Menjalankan
+```powershell
+# 1. Clone repository
+git clone https://github.com/hernacqi07-debug/smart-karhutla-kalimantan.git
+cd smart-karhutla-kalimantan
+
+# 2. Buat virtual environment & install dependensi
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+# 3. Jalankan server Flask
+python app.py
+```
+Buka browser dan kunjungi **`http://127.0.0.1:5000`**.
+
+### Akun Demo Multi-User
+Tersedia tombol pengisian otomatis di halaman login:
+- **Admin BPBD**: `admin` / `admin123` (memiliki sakelar **Mode Presentasi** di sidebar untuk menampilkan label Struktur Data, SDGs, dan **Lab Struktur Data**)
+- **Relawan Lapangan**: `relawan` / `relawan123`
+- **Warga Pelapor**: `warga` / `warga123`
+
+---
+
+## 5. Bukti Pengujian
+
+### Pengujian Otomatis (`pytest`)
+Pengujian unit untuk seluruh 6 struktur data dan alur API multi-user (`tests/test_structures.py`) dapat dijalankan dengan:
+```powershell
+.\.venv\Scripts\python.exe -m pytest -v
+```
+Hasil pengujian:
+```text
+tests/test_structures.py::test_stack_lifo_operations PASSED              [ 16%]
+tests/test_structures.py::test_queue_fifo_operations PASSED              [ 33%]
+tests/test_structures.py::test_linked_list_dynamic_and_repeat PASSED     [ 50%]
+tests/test_structures.py::test_tree_and_recursive_aggregation PASSED     [ 66%]
+tests/test_structures.py::test_graph_dijkstra_bfs_dfs PASSED             [ 83%]
+tests/test_structures.py::test_flask_multiuser_and_queue_undo_flow PASSED [100%]
+
+============================== 6 passed in 0.86s ==============================
+```
+
+### Pengujian Interaktif di Browser
+1. Login sebagai **Admin BPBD** (`admin` / `admin123`).
+2. Aktifkan sakelar **Mode Presentasi** di sidebar kiri bawah.
+3. Buka menu **Lab Struktur Data** untuk menguji langsung operasi `Push/Pop/Peek`, `Enqueue/Dequeue`, `Insert First/Last/Next Repeat/Delete`, `Tree Search/Preorder/Level-Order`, serta `Dijkstra/BFS/DFS Rekursif`.
+
+---
+
+## 6. Etika Data & Sumber Pustaka
+- Seluruh data titik api, luas wilayah, dan akun pengguna awal adalah **data simulasi** berbasis wilayah nyata di Kalimantan (tanpa menggunakan data pribadi pengguna asli).
+- Pustaka & sumber pihak ketiga: [Flask](https://flask.palletsprojects.com/), [Tailwind CSS](https://tailwindcss.com/), [Leaflet.js](https://leafletjs.com/), [OpenStreetMap](https://www.openstreetmap.org/), [Public Sans & JetBrains Mono](https://fonts.google.com/), dan [Material Symbols](https://fonts.google.com/icons).
