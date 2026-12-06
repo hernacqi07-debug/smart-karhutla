@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html class="light" lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Karhutla Kalimantan — Command Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: "#C2410C",
+            "background-light": "#f8f6f5",
+          },
+          fontFamily: {
+            display: ["Public Sans", "sans-serif"],
+            mono: ["JetBrains Mono", "monospace"],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body { font-family: "Public Sans", sans-serif; }
+    .font-mono-tabular { font-family: "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; }
+    .material-symbols-outlined { font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 20; }
+  </style>
+</head>
+<body class="bg-background-light text-slate-900 antialiased selection:bg-primary/15 selection:text-primary">
+  <div class="flex min-h-screen w-full flex-col md:flex-row">
+    <!-- Persistent Left Sidebar -->
+    <aside class="w-full md:w-64 shrink-0 bg-white border-b md:border-b-0 md:border-r border-slate-200 flex flex-col justify-between md:h-screen md:sticky md:top-0">
+      <div>
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h1 class="text-sm font-bold tracking-tight text-slate-900 leading-none">Smart Karhutla</h1>
+            <p class="text-xs text-slate-500 mt-1 leading-none">Kalimantan Response</p>
+          </div>
+        </div>
+
+        <nav aria-label="Navigasi Utama" class="py-4 px-3 flex md:flex-col gap-1 overflow-x-auto">
+          <button type="button" onclick="switchTab('overview')" data-tab="overview"
+            class="tab-btn flex items-center gap-3 py-2 px-3 text-sm border-l-2 border-primary text-primary font-semibold whitespace-nowrap text-left">
+            <span class="material-symbols-outlined text-lg">dashboard</span>
+            <span>Ringkasan</span>
+          </button>
+          <button type="button" onclick="switchTab('graph')" data-tab="graph"
+            class="tab-btn flex items-center gap-3 py-2 px-3 text-sm border-l-2 border-transparent text-slate-500 hover:text-slate-900 whitespace-nowrap text-left rounded-r-lg">
+            <span class="material-symbols-outlined text-lg">alt_route</span>
+            <span>Peta &amp; Jalur Aman</span>
+          </button>
+          <button type="button" onclick="switchTab('queue_stack')" data-tab="queue_stack"
+            class="tab-btn flex items-center gap-3 py-2 px-3 text-sm border-l-2 border-transparent text-slate-500 hover:text-slate-900 whitespace-nowrap text-left rounded-r-lg">
+            <span class="material-symbols-outlined text-lg">layers</span>
+            <span>Laporan &amp; Riwayat</span>
+          </button>
+          <button type="button" onclick="switchTab('tree')" data-tab="tree"
+            class="tab-btn flex items-center gap-3 py-2 px-3 text-sm border-l-2 border-transparent text-slate-500 hover:text-slate-900 whitespace-nowrap text-left rounded-r-lg">
+            <span class="material-symbols-outlined text-lg">account_tree</span>
+            <span>Wilayah Terdampak</span>
+          </button>
+          <button type="button" onclick="switchTab('patrol')" data-tab="patrol"
+            class="tab-btn flex items-center gap-3 py-2 px-3 text-sm border-l-2 border-transparent text-slate-500 hover:text-slate-900 whitespace-nowrap text-left rounded-r-lg">
+            <span class="material-symbols-outlined text-lg">local_shipping</span>
+            <span>Jadwal Patroli</span>
+          </button>
+          {% if user.role == 'admin' %}
+          <button type="button" onclick="switchTab('lab')" data-tab="lab"
+            class="pres-only hidden tab-btn flex items-center gap-3 py-2 px-3 text-sm border-l-2 border-transparent text-slate-500 hover:text-slate-900 whitespace-nowrap text-left rounded-r-lg">
+            <span class="material-symbols-outlined text-lg">terminal</span>
+            <span>Lab Struktur Data</span>
+          </button>
+          {% endif %}
+        </nav>
+      </div>
+
+      <!-- Bottom Controls & User Profile -->
+      <div class="hidden md:block border-t border-slate-200 bg-white">
+        {% if user.role == 'admin' %}
+        <div class="px-4 py-3 border-b border-slate-100 bg-slate-50/70">
+          <label class="flex items-center justify-between gap-2 cursor-pointer select-none">
+            <div>
+              <p class="text-xs font-semibold text-slate-800">Mode Presentasi</p>
+              <p class="text-[10px] text-slate-500">Tampilkan Struktur Data &amp; SDGs</p>
+            </div>
+            <input id="pres-toggle" type="checkbox" onchange="togglePresentationMode(this.checked)"
+              class="h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary cursor-pointer" />
+          </label>
+        </div>
+        {% endif %}
+
+        <div class="p-4">
+          <div class="flex items-center gap-2.5 min-w-0 mb-3">
+            <div class="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-xs font-semibold text-slate-700 shrink-0 uppercase">
+              {{ user.username[:2] }}
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-slate-900 truncate">{{ user.full_name }}</p>
+              <span class="inline-block mt-0.5 px-1.5 py-0.5 text-[10px] font-mono font-medium bg-slate-100 text-slate-700 border border-slate-200 rounded uppercase">
+                {{ user.role }}
+              </span>
+            </div>
+          </div>
+          <a href="/logout"
+            class="w-full flex items-center justify-center gap-2 py-1.5 px-3 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors">
+            <span class="material-symbols-outlined text-sm">logout</span>
+            <span>Keluar</span>
+          </a>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <!-- Top Context Bar -->
+      <header class="bg-white border-b border-slate-200 px-6 md:px-8 h-16 flex items-center justify-between sticky top-0 z-20">
+        <div class="flex items-center gap-3">
+          <h2 id="page-title" class="text-base md:text-lg font-bold tracking-tight text-slate-900">
+            Ringkasan Operasional
+          </h2>
+          <span class="pres-only hidden px-2 py-0.5 text-[10px] font-mono-tabular font-semibold bg-primary/10 text-primary border border-primary/20 rounded">
+            MODE PRESENTASI AKTIF
+          </span>
+        </div>
+        <div class="flex items-center gap-3 text-xs text-slate-600">
+          <span class="inline-flex items-center gap-1.5 font-medium text-primary">
+            <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            Status: Siaga Darurat
+          </span>
+          <span class="hidden sm:inline text-slate-300">•</span>
+          <span class="hidden sm:inline font-medium text-slate-700">Kalimantan</span>
+          <a href="/logout" class="md:hidden px-2.5 py-1 rounded border border-slate-200 text-xs font-medium">Keluar</a>
+        </div>
+      </header>
+
+      <!-- Toast Notification -->
+      <div id="toast" class="hidden fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-lg bg-slate-900 text-white text-xs font-medium shadow-lg border border-slate-800"></div>
+
+      <!-- Primary Workspace -->
+      <main class="p-6 md:p-8 space-y-6 max-w-[1440px] w-full mx-auto">
+        <!-- Top Metric Strip -->
+        <section aria-label="Metrik Operasional" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white border border-slate-200 rounded-lg p-5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Total Luas Terbakar</span>
+              <span class="material-symbols-outlined text-base text-slate-400">area_chart</span>
+            </div>
+            <div class="mt-2.5 flex items-baseline justify-between">
+              <span id="kpi-burned" class="text-2xl font-semibold font-mono-tabular text-slate-900">0 ha</span>
+              <span class="pres-only hidden text-[11px] font-mono-tabular text-primary">Tree Rekursif</span>
+            </div>
+          </div>
+
+          <div class="bg-white border border-slate-200 rounded-lg p-5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Titik Api Aktif</span>
+              <span class="material-symbols-outlined text-base text-primary">local_fire_department</span>
+            </div>
+            <div class="mt-2.5 flex items-baseline justify-between">
+              <span id="kpi-hotspots" class="text-2xl font-semibold font-mono-tabular text-slate-900">0</span>
+              <span class="text-[11px] font-mono-tabular text-primary">Aktif</span>
+            </div>
+          </div>
+
+          <div class="bg-white border border-slate-200 rounded-lg p-5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Laporan Menunggu</span>
+              <span class="material-symbols-outlined text-base text-slate-400">queue</span>
+            </div>
+            <div class="mt-2.5 flex items-baseline justify-between">
+              <span id="kpi-queue" class="text-2xl font-semibold font-mono-tabular text-slate-900">0</span>
+              <span class="pres-only hidden text-[11px] font-mono-tabular text-slate-500">Queue FIFO</span>
+            </div>
+          </div>
+
+          <div class="bg-white border border-slate-200 rounded-lg p-5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Unit Patroli Siaga</span>
+              <span class="material-symbols-outlined text-base text-slate-400">local_shipping</span>
+            </div>
+            <div class="mt-2.5 flex items-baseline justify-between">
+              <span id="kpi-patrol" class="text-2xl font-semibold font-mono-tabular text-slate-900">0</span>
+              <span class="pres-only hidden text-[11px] font-mono-tabular text-slate-500">Linked List</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 1: OVERVIEW -->
+        <section id="tab-overview" class="tab-panel grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          <div class="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-900">Laporan Masuk Terbaru</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Pantauan laporan titik api dari warga dan relawan di lapangan</p>
+              </div>
+              <button type="button" onclick="switchTab('queue_stack')" class="text-xs font-semibold text-primary hover:underline">
+                Buka Laporan →
+              </button>
+            </div>
+            <div id="overview-reports" class="divide-y divide-slate-200 text-xs"></div>
+          </div>
+
+          <div class="space-y-6">
+            <!-- Quick Operational Actions for Everyday Users -->
+            <div class="bg-white border border-slate-200 rounded-lg p-6 space-y-3">
+              <h3 class="text-sm font-semibold text-slate-900">Aksi Cepat</h3>
+              <button type="button" onclick="switchTab('queue_stack')"
+                class="w-full py-2.5 px-4 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-2">
+                <span class="material-symbols-outlined text-base">campaign</span>
+                <span>Laporkan Titik Api</span>
+              </button>
+              <button type="button" onclick="switchTab('graph')"
+                class="w-full py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-2">
+                <span class="material-symbols-outlined text-base">alt_route</span>
+                <span>Cari Jalur Evakuasi Aman</span>
+              </button>
+            </div>
+
+            <!-- SDGs Card (Visible in Presentation Mode) -->
+            <div class="pres-only hidden bg-white border border-primary/30 rounded-lg p-6 space-y-4">
+              <div class="border-b border-slate-200 pb-3 flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-slate-900">Kontribusi Tujuan SDGs</h3>
+                <span class="text-[10px] font-mono-tabular px-2 py-0.5 bg-primary/10 text-primary rounded">Tugas</span>
+              </div>
+              <div class="space-y-3 text-xs">
+                <div class="pb-2.5 border-b border-slate-100">
+                  <p class="font-semibold text-slate-900">SDG 13 — Penanganan Perubahan Iklim</p>
+                  <p class="text-slate-600 mt-1 leading-relaxed">Mempercepat verifikasi laporan (Queue) dan rute pemadaman (Graph Dijkstra) guna menekan emisi karbon gambut.</p>
+                </div>
+                <div class="pb-2.5 border-b border-slate-100">
+                  <p class="font-semibold text-slate-900">SDG 15 — Ekosistem Daratan</p>
+                  <p class="text-slate-600 mt-1 leading-relaxed">Menghitung luas terdampak hierarkis (Tree &amp; Rekursif) dan patroli berulang (Linked List).</p>
+                </div>
+                <div>
+                  <p class="font-semibold text-slate-900">SDG 11 — Kota &amp; Permukiman Berkelanjutan</p>
+                  <p class="text-slate-600 mt-1 leading-relaxed">Menentukan jalur evakuasi aman yang menghindari ruas jalan tertutup asap tebal.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: GRAPH & MAP -->
+        <section id="tab-graph" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          <div class="lg:col-span-2 bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 class="text-sm font-semibold text-slate-900">Peta Lokasi &amp; Jalur Evakuasi Kalimantan</h3>
+                  <span class="pres-only hidden text-[10px] font-mono-tabular px-2 py-0.5 bg-primary/10 text-primary rounded">Graph</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">Lokasi posko, sumber air, titik api, dan jalur pengungsian</p>
+              </div>
+              <div class="inline-flex p-0.5 bg-slate-100 border border-slate-200 rounded-lg">
+                <button id="btn-mode-leaflet" type="button" onclick="setMapMode('leaflet')"
+                  class="px-3 py-1.5 text-xs font-medium rounded-md bg-white text-slate-900 border border-slate-200 transition-colors">
+                  Peta Kalimantan
+                </button>
+                <button id="btn-mode-svg" type="button" onclick="setMapMode('svg')"
+                  class="px-3 py-1.5 text-xs font-medium rounded-md text-slate-600 hover:text-slate-900 transition-colors">
+                  Tampilan Skematik
+                </button>
+              </div>
+            </div>
+
+            <div class="bg-slate-50">
+              <div id="leaflet-map" class="w-full h-[440px] z-10"></div>
+              <div id="svg-map-wrap" class="hidden w-full h-[440px] p-4 bg-slate-50">
+                <svg id="svg-graph" viewBox="0 0 700 420" class="w-full h-full"></svg>
+              </div>
+            </div>
+
+            <div class="px-6 py-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600">
+              <div class="flex flex-wrap items-center gap-5">
+                <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-slate-900 inline-block"></span>Posko</span>
+                <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full border-2 border-sky-600 bg-white inline-block"></span>Sumber Air</span>
+                <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full border-2 border-primary bg-primary/20 inline-block"></span>Titik Api</span>
+                <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span>Evakuasi</span>
+                <span class="flex items-center gap-2"><span class="w-5 border-t-2 border-dashed border-primary inline-block"></span>Jalur Tercepat</span>
+              </div>
+              <span id="graph-meta" class="pres-only hidden font-mono-tabular text-[11px] text-slate-400">O((V + E) log V)</span>
+            </div>
+          </div>
+
+          <div class="space-y-6">
+            <div class="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-slate-900">Pencari Jalur Tercepat</h3>
+                <span class="pres-only hidden text-[11px] font-mono-tabular px-2 py-0.5 bg-primary/10 text-primary border border-primary/20 rounded">Dijkstra</span>
+              </div>
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">1. Posko (Asal Tim)</label>
+                  <select id="route-posko" class="w-full text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary bg-white text-slate-900"></select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">2. Sumber Air (Water)</label>
+                  <select id="route-water" class="w-full text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary bg-white text-slate-900"></select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">3. Titik Api (Hotspot)</label>
+                  <select id="route-hotspot" class="w-full text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary bg-white text-slate-900"></select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-600 mb-1">4. Lokasi Evakuasi (Evacuation)</label>
+                  <select id="route-evacuation" class="w-full text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary bg-white text-slate-900"></select>
+                </div>
+                <button type="button" onclick="findRoute()"
+                  class="w-full py-2 px-4 bg-primary hover:bg-primary/90 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-2">
+                  <span class="material-symbols-outlined text-base">route</span>
+                  <span>Cari Jalur Terhubung</span>
+                </button>
+              </div>
+              <div id="route-result" class="pt-4 border-t border-slate-200 text-xs text-slate-600 space-y-1.5">
+                Pilih Posko, Sumber Air, Titik Api, dan Evakuasi lalu klik Cari.
+              </div>
+            </div>
+
+            <div class="bg-white border border-slate-200 rounded-lg p-6 space-y-3">
+              <h3 class="text-sm font-semibold text-slate-900">Kondisi Ruas Jalan</h3>
+              <div id="edge-list" class="max-h-52 overflow-y-auto divide-y divide-slate-100 text-xs"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: QUEUE & STACK -->
+        <section id="tab-queue_stack" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          <div class="space-y-6">
+            <div class="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-slate-900">Kirim Laporan Titik Api</h3>
+                <span class="pres-only hidden text-[11px] font-mono-tabular px-2 py-0.5 bg-primary/10 text-primary border border-primary/20 rounded">Queue Enqueue O(1)</span>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <input id="rep-loc" placeholder="Lokasi (mis: Gambut Kapuas)" class="px-3 py-2 text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary" />
+                <select id="rep-prov" class="px-3 py-2 text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary">
+                  <option>Kalimantan Tengah</option>
+                  <option>Kalimantan Barat</option>
+                  <option>Kalimantan Selatan</option>
+                  <option>Kalimantan Timur</option>
+                </select>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <select id="rep-sev" class="px-3 py-2 text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary">
+                  <option value="Rendah">Rendah</option>
+                  <option value="Sedang" selected>Sedang</option>
+                  <option value="Tinggi">Tinggi</option>
+                  <option value="Kritis">Kritis</option>
+                </select>
+                <button type="button" onclick="submitReport()" class="py-2 px-4 bg-primary hover:bg-primary/90 text-white font-semibold text-xs rounded-lg transition-colors">
+                  Kirim Laporan
+                </button>
+              </div>
+              <textarea id="rep-desc" rows="2" placeholder="Deskripsi kondisi api atau kabut asap..." class="w-full px-3 py-2 text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary"></textarea>
+            </div>
+
+            <div class="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <h3 class="text-sm font-semibold text-slate-900">Antrean Laporan Masuk</h3>
+                    <span class="pres-only hidden text-[10px] font-mono-tabular px-2 py-0.5 bg-primary/10 text-primary rounded">FIFO Queue</span>
+                  </div>
+                  <p class="text-xs text-slate-500">Laporan terawal diproses lebih dulu</p>
+                </div>
+                {% if user.role in ['admin', 'relawan'] %}
+                <button type="button" onclick="processNextReport()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs transition-colors">
+                  Verifikasi Berikutnya
+                </button>
+                {% endif %}
+              </div>
+              <input id="queue-search" oninput="loadQueueAndStack()" placeholder="Cari laporan..." class="w-full px-3 py-1.5 text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary" />
+              <div id="queue-list" class="divide-y divide-slate-200 text-xs"></div>
+            </div>
+          </div>
+
+          <div class="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 class="text-sm font-semibold text-slate-900">Riwayat Aktivitas Petugas</h3>
+                  <span class="pres-only hidden text-[10px] font-mono-tabular px-2 py-0.5 bg-primary/10 text-primary rounded">Stack LIFO</span>
+                </div>
+                <p class="text-xs text-slate-500">Catatan tindakan terbaru dan pembatalan aksi</p>
+              </div>
+              {% if user.role in ['admin', 'relawan'] %}
+              <button type="button" onclick="undoLastAction()" class="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white font-semibold text-xs transition-colors">
+                Batalkan Aksi Terakhir
+              </button>
+              {% endif %}
+            </div>
+            <input id="stack-search" oninput="loadQueueAndStack()" placeholder="Cari riwayat aktivitas..." class="w-full px-3 py-1.5 text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary" />
+            <div id="stack-list" class="divide-y divide-slate-200 text-xs max-h-[500px] overflow-y-auto"></div>
+          </div>
+        </section>
+
+        <!-- TAB 4: TREE & REKURSIF -->
+        <section id="tab-tree" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          <div class="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 class="text-sm font-semibold text-slate-900">Daftar Wilayah Terdampak Kalimantan</h3>
+                  <span class="pres-only hidden text-[10px] font-mono-tabular px-2 py-0.5 bg-primary/10 text-primary rounded">Tree &amp; Rekursif</span>
+                </div>
+                <p class="text-xs text-slate-500">Rekap luas terbakar &amp; titik api per provinsi hingga kecamatan</p>
+              </div>
+              <input id="tree-search" oninput="loadRegions()" placeholder="Cari wilayah..." class="px-3 py-1.5 text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary" />
+            </div>
+            <div id="tree-search-results" class="hidden p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs"></div>
+            <div id="tree-container" class="space-y-2 text-xs"></div>
+          </div>
+
+          <div class="space-y-6">
+            {% if user.role in ['admin', 'relawan'] %}
+            <div class="bg-white border border-slate-200 rounded-lg p-6 space-y-3">
+              <h3 class="text-sm font-semibold text-slate-900">Tambah Wilayah / Titik Api</h3>
+              <select id="reg-parent" class="w-full px-3 py-2 text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary"></select>
+              <input id="reg-name" placeholder="Nama Wilayah / Titik Api" class="w-full px-3 py-2 text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary" />
+              <div class="grid grid-cols-2 gap-2">
+                <select id="reg-level" class="px-3 py-2 text-xs border-slate-200 rounded-lg">
+                  <option>Kab/Kota</option>
+                  <option>Kecamatan</option>
+                  <option selected>Titik Api</option>
+                </select>
+                <select id="reg-status" class="px-3 py-2 text-xs border-slate-200 rounded-lg">
+                  <option>Waspada</option>
+                  <option>Tinggi</option>
+                  <option>Kritis</option>
+                </select>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <input id="reg-area" type="number" step="0.1" value="5.0" placeholder="Luas (ha)" class="px-3 py-2 text-xs border-slate-200 rounded-lg" />
+                <input id="reg-hotspots" type="number" value="1" placeholder="Titik Api" class="px-3 py-2 text-xs border-slate-200 rounded-lg" />
+              </div>
+              <button type="button" onclick="addRegion()" class="w-full py-2 bg-primary hover:bg-primary/90 text-white font-semibold text-xs rounded-lg">
+                Simpan Wilayah
+              </button>
+            </div>
+            {% endif %}
+
+            <div class="pres-only hidden bg-white border border-primary/30 rounded-lg p-6 space-y-3">
+              <h3 class="text-sm font-semibold text-slate-900">Traversal Preorder (Rekursif)</h3>
+              <div id="tree-preorder" class="text-xs text-slate-600 max-h-64 overflow-y-auto space-y-1.5 font-mono-tabular"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: LINKED LIST -->
+        <section id="tab-patrol" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          <div class="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 class="text-sm font-semibold text-slate-900">Jadwal Patroli Lapangan</h3>
+                  <span class="pres-only hidden text-[10px] font-mono-tabular px-2 py-0.5 bg-primary/10 text-primary rounded">Linked List Repeat</span>
+                </div>
+                <p class="text-xs text-slate-500">Rotasi giliran unit patroli kawasan rawan gambut</p>
+              </div>
+              <button type="button" onclick="nextPatrolRepeat()" class="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white font-semibold text-xs">
+                Giliran Patroli Berikutnya →
+              </button>
+            </div>
+            <input id="patrol-search" oninput="loadPatrols()" placeholder="Cari unit / area patroli..." class="w-full px-3 py-1.5 text-xs border-slate-200 rounded-lg focus:border-primary focus:ring-primary" />
+            <div id="patrol-list" class="divide-y divide-slate-200 text-xs"></div>
+          </div>
+
+          {% if user.role in ['admin', 'relawan'] %}
+          <div class="bg-white border border-slate-200 rounded-lg p-6 space-y-3">
+            <h3 class="text-sm font-semibold text-slate-900">Tambah Unit Patroli</h3>
+            <input id="pat-unit" placeholder="Nama Unit (mis: Unit Echo)" class="w-full px-3 py-2 text-xs border-slate-200 rounded-lg" />
+            <input id="pat-area" placeholder="Target Wilayah Gambut" class="w-full px-3 py-2 text-xs border-slate-200 rounded-lg" />
+            <input id="pat-time" value="08:00 - 14:00 WIB" placeholder="Jam Patroli" class="w-full px-3 py-2 text-xs border-slate-200 rounded-lg" />
+            <input id="pat-equip" value="2 Pompa Apung &amp; Drone" placeholder="Peralatan" class="w-full px-3 py-2 text-xs border-slate-200 rounded-lg" />
+            <select id="pat-pos" class="w-full px-3 py-2 text-xs border-slate-200 rounded-lg">
+              <option value="last">Tambahkan di Akhir Jadwal</option>
+              <option value="first">Prioritaskan di Awal Jadwal</option>
+            </select>
+            <button type="button" onclick="addPatrol()" class="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-lg">
+              Simpan Jadwal
+            </button>
+          </div>
+          {% endif %}
+        </section>
+
+        <!-- TAB 6: LAB STRUKTUR DATA (Presentation Mode Only) -->
+        <section id="tab-lab" class="tab-panel hidden space-y-5">
+          <div class="bg-white border border-slate-200 rounded-lg p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-semibold text-slate-900">Lab Pengujian Interaktif 6 Struktur Data</h3>
+              <p class="text-xs text-slate-500">Sandbox terpisah untuk menguji operasi dasar &amp; kompleksitas waktu/ruang saat presentasi</p>
+            </div>
+            <button type="button" onclick="resetLab()" class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700">
+              Reset Sandbox Lab
+            </button>
+          </div>
+
+          <div id="lab-output" class="p-3.5 rounded-lg bg-slate-900 text-slate-100 text-xs font-mono-tabular">
+            Siap menguji struktur data. Klik tombol operasi di bawah.
+          </div>
+
+          <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            <div class="p-5 rounded-lg bg-white border border-slate-200 space-y-3">
+              <div class="flex justify-between items-center"><h4 class="font-semibold text-slate-900">Stack (LIFO)</h4><span class="font-mono-tabular text-[11px] text-slate-500">O(1)</span></div>
+              <div class="flex gap-2">
+                <input id="lab-stack-val" placeholder="Nama aksi..." class="flex-1 px-2.5 py-1.5 rounded-lg border-slate-200 text-xs" />
+                <button type="button" onclick="labAction('stack', 'push', 'lab-stack-val')" class="px-3 py-1.5 rounded-lg bg-primary text-white font-semibold">Push</button>
+              </div>
+              <div class="flex gap-2">
+                <button type="button" onclick="labAction('stack', 'pop')" class="flex-1 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-medium">Pop</button>
+                <button type="button" onclick="labAction('stack', 'peek')" class="flex-1 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-medium">Peek</button>
+              </div>
+              <div id="lab-stack-view" class="space-y-1 pt-2 font-mono-tabular text-[11px]"></div>
+            </div>
+
+            <div class="p-5 rounded-lg bg-white border border-slate-200 space-y-3">
+              <div class="flex justify-between items-center"><h4 class="font-semibold text-slate-900">Queue (FIFO)</h4><span class="font-mono-tabular text-[11px] text-slate-500">O(1)</span></div>
+              <div class="flex gap-2">
+                <input id="lab-queue-val" placeholder="Laporan baru..." class="flex-1 px-2.5 py-1.5 rounded-lg border-slate-200 text-xs" />
+                <button type="button" onclick="labAction('queue', 'enqueue', 'lab-queue-val')" class="px-3 py-1.5 rounded-lg bg-primary text-white font-semibold">Enqueue</button>
+              </div>
+              <div class="flex gap-2">
+                <button type="button" onclick="labAction('queue', 'dequeue')" class="flex-1 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-medium">Dequeue</button>
+                <button type="button" onclick="labAction('queue', 'peek')" class="flex-1 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-medium">Peek</button>
+              </div>
+              <div id="lab-queue-view" class="space-y-1 pt-2 font-mono-tabular text-[11px]"></div>
+            </div>
+
+            <div class="p-5 rounded-lg bg-white border border-slate-200 space-y-3">
+              <div class="flex justify-between items-center"><h4 class="font-semibold text-slate-900">Linked List (Repeat)</h4><span class="font-mono-tabular text-[11px] text-slate-500">O(1)/O(n)</span></div>
+              <div class="flex gap-2">
+                <input id="lab-ll-val" placeholder="Label / ID hapus..." class="flex-1 px-2.5 py-1.5 rounded-lg border-slate-200 text-xs" />
+                <button type="button" onclick="labAction('linked_list', 'insert_last', 'lab-ll-val')" class="px-2 py-1.5 rounded-lg bg-slate-900 text-white font-semibold">+Last</button>
+                <button type="button" onclick="labAction('linked_list', 'insert_first', 'lab-ll-val')" class="px-2 py-1.5 rounded-lg bg-primary text-white font-semibold">+First</button>
+              </div>
+              <div class="flex gap-2">
+                <button type="button" onclick="labAction('linked_list', 'next_repeat')" class="flex-1 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-medium">Next Repeat →</button>
+                <button type="button" onclick="labAction('linked_list', 'delete_id', 'lab-ll-val')" class="flex-1 py-1.5 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 font-medium">Delete ID</button>
+              </div>
+              <div id="lab-ll-view" class="space-y-1 pt-2 font-mono-tabular text-[11px]"></div>
+            </div>
+
+            <div class="p-5 rounded-lg bg-white border border-slate-200 space-y-3">
+              <div class="flex justify-between items-center"><h4 class="font-semibold text-slate-900">Tree &amp; Rekursif</h4><span class="font-mono-tabular text-[11px] text-slate-500">O(n)</span></div>
+              <div class="flex gap-2">
+                <input id="lab-tree-val" placeholder="Cari wilayah..." class="flex-1 px-2.5 py-1.5 rounded-lg border-slate-200 text-xs" />
+                <button type="button" onclick="labAction('tree', 'search', 'lab-tree-val')" class="px-3 py-1.5 rounded-lg bg-primary text-white font-semibold">Cari</button>
+              </div>
+              <div class="flex gap-2">
+                <button type="button" onclick="labAction('tree', 'preorder')" class="flex-1 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-medium">Preorder (Rekursif)</button>
+                <button type="button" onclick="labAction('tree', 'level_order')" class="flex-1 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-medium">Level-Order</button>
+              </div>
+              <div id="lab-tree-view" class="pt-2 text-slate-600 font-mono-tabular text-[11px] space-y-1"></div>
+            </div>
+
+            <div class="p-5 rounded-lg bg-white border border-slate-200 space-y-3 md:col-span-2">
+              <div class="flex justify-between items-center"><h4 class="font-semibold text-slate-900">Graph (Dijkstra, BFS, DFS Rekursif)</h4><span class="font-mono-tabular text-[11px] text-slate-500">O((V+E) log V)</span></div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="labGraphOp('dijkstra')" class="px-3 py-1.5 rounded-lg bg-primary text-white font-semibold">Dijkstra A → C</button>
+                <button type="button" onclick="labGraphOp('bfs')" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-medium">BFS dari A</button>
+                <button type="button" onclick="labGraphOp('dfs')" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-medium">DFS Rekursif dari A</button>
+              </div>
+              <div id="lab-graph-view" class="pt-2 text-slate-600 font-mono-tabular text-[11px] space-y-1"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const USER_ROLE = "{{ user.role }}";
+  </script>
+  <script src="/static/js/map_graph.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html class="light" lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Masuk — Smart Karhutla Kalimantan</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Public+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: "#C2410C",
+            "background-light": "#f8f6f5",
+          },
+          fontFamily: {
+            display: ["Public Sans", "sans-serif"],
+            mono: ["JetBrains Mono", "monospace"],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body { font-family: "Public Sans", sans-serif; }
+    .font-mono-code { font-family: "JetBrains Mono", monospace; }
+  </style>
+</head>
+<body class="bg-background-light text-slate-900 min-h-screen flex flex-col justify-between antialiased selection:bg-primary/15 selection:text-primary">
+  <main class="flex-1 flex items-center justify-center px-6 py-12 lg:px-12">
+    <div class="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
+      <!-- Left Column: Context Panel -->
+      <section class="lg:col-span-6 flex flex-col justify-center space-y-8">
+        <div class="flex items-center gap-3">
+          <span class="font-display font-bold text-sm tracking-tight text-slate-900">
+            Smart Karhutla Kalimantan
+          </span>
+        </div>
+
+        <div class="space-y-4">
+          <h1 class="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 leading-tight">
+            Smart Karhutla Kalimantan
+          </h1>
+          <p class="text-slate-600 text-base leading-relaxed max-w-lg">
+            Sistem komando pemantauan titik api hutan dan lahan secara real-time, perutean evakuasi darurat, serta koordinasi lintas wilayah yang selaras dengan SDG 13 (Climate Action), SDG 15 (Life on Land), dan SDG 11 (Sustainable Cities and Communities).
+          </p>
+        </div>
+
+        <div class="space-y-3 pt-2">
+          <p class="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+            Akses Cepat Peran Demo
+          </p>
+          <div class="flex flex-col gap-2.5 max-w-sm" id="demo-role-list">
+            <button type="button" onclick="fillDemo(this, 'admin', 'admin123')"
+              class="demo-role-btn group flex items-center justify-between w-full px-4 py-3 bg-white border border-slate-200 rounded-lg text-left hover:border-primary/60 transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-primary/20">
+              <div class="flex items-center gap-3">
+                <span class="material-symbols-outlined text-[18px] text-slate-400 group-hover:text-primary transition-colors">shield_person</span>
+                <span class="text-sm font-semibold text-slate-800 group-hover:text-slate-900">Admin BPBD</span>
+              </div>
+              <span class="font-mono-code text-xs text-slate-400 group-hover:text-primary transition-colors">Isi Otomatis</span>
+            </button>
+
+            <button type="button" onclick="fillDemo(this, 'relawan', 'relawan123')"
+              class="demo-role-btn group flex items-center justify-between w-full px-4 py-3 bg-white border border-slate-200 rounded-lg text-left hover:border-primary/60 transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-primary/20">
+              <div class="flex items-center gap-3">
+                <span class="material-symbols-outlined text-[18px] text-slate-400 group-hover:text-primary transition-colors">directions_run</span>
+                <span class="text-sm font-semibold text-slate-800 group-hover:text-slate-900">Relawan Lapangan</span>
+              </div>
+              <span class="font-mono-code text-xs text-slate-400 group-hover:text-primary transition-colors">Isi Otomatis</span>
+            </button>
+
+            <button type="button" onclick="fillDemo(this, 'warga', 'warga123')"
+              class="demo-role-btn group flex items-center justify-between w-full px-4 py-3 bg-white border border-slate-200 rounded-lg text-left hover:border-primary/60 transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-primary/20">
+              <div class="flex items-center gap-3">
+                <span class="material-symbols-outlined text-[18px] text-slate-400 group-hover:text-primary transition-colors">campaign</span>
+                <span class="text-sm font-semibold text-slate-800 group-hover:text-slate-900">Warga Pelapor</span>
+              </div>
+              <span class="font-mono-code text-xs text-slate-400 group-hover:text-primary transition-colors">Isi Otomatis</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Auth Card -->
+      <section class="lg:col-span-6 flex justify-center lg:justify-end">
+        <div class="w-full max-w-md bg-white border border-slate-200 rounded-xl shadow-sm p-6 sm:p-8">
+          {% if error %}
+          <div class="mb-5 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium">{{ error }}</div>
+          {% endif %}
+          {% if success %}
+          <div class="mb-5 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium">{{ success }}</div>
+          {% endif %}
+
+          <div class="grid grid-cols-2 border-b border-slate-200 mb-6" role="tablist">
+            <button id="tab-login-btn" type="button" onclick="switchAuthTab('login')"
+              class="pb-3 text-sm font-semibold text-primary border-b-2 border-primary transition-colors duration-150 focus:outline-none">
+              Masuk
+            </button>
+            <button id="tab-reg-btn" type="button" onclick="switchAuthTab('register')"
+              class="pb-3 text-sm font-medium text-slate-500 hover:text-slate-800 border-b-2 border-transparent transition-colors duration-150 focus:outline-none">
+              Daftar Akun Baru
+            </button>
+          </div>
+
+          <!-- Login Form -->
+          <form id="form-login" method="POST" action="/login" class="space-y-5">
+            <div class="space-y-1.5">
+              <label for="login-username" class="block text-sm font-medium text-slate-700">Username</label>
+              <input id="login-username" name="username" type="text" required autocomplete="username"
+                placeholder="Masukkan username atau ID komando"
+                class="w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors duration-150" />
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="login-password" class="block text-sm font-medium text-slate-700">Password</label>
+              <div class="relative">
+                <input id="login-password" name="password" type="password" required autocomplete="current-password"
+                  placeholder="Masukkan kata sandi"
+                  class="w-full pl-3.5 pr-10 py-2.5 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors duration-150" />
+                <button type="button" onclick="togglePassword()" aria-label="Tampilkan kata sandi"
+                  class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 focus:outline-none">
+                  <span id="toggle-password-icon" class="material-symbols-outlined text-[18px]">visibility</span>
+                </button>
+              </div>
+            </div>
+
+            <button type="submit"
+              class="w-full py-2.5 px-4 bg-primary hover:bg-primary/90 active:scale-[0.99] text-white text-sm font-semibold rounded-lg transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-primary/30">
+              Masuk ke Sistem
+            </button>
+          </form>
+
+          <!-- Register Form -->
+          <form id="form-register" method="POST" action="/register" class="space-y-4 hidden">
+            <div class="space-y-1.5">
+              <label class="block text-sm font-medium text-slate-700">Nama Lengkap</label>
+              <input name="full_name" required placeholder="Nama lengkap Anda"
+                class="w-full px-3.5 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" />
+            </div>
+            <div class="space-y-1.5">
+              <label class="block text-sm font-medium text-slate-700">Username</label>
+              <input name="username" required placeholder="Minimal 3 karakter"
+                class="w-full px-3.5 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" />
+            </div>
+            <div class="space-y-1.5">
+              <label class="block text-sm font-medium text-slate-700">Password</label>
+              <input name="password" type="password" required placeholder="Minimal 4 karakter"
+                class="w-full px-3.5 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary" />
+            </div>
+            <div class="space-y-1.5">
+              <label class="block text-sm font-medium text-slate-700">Peran</label>
+              <select name="role"
+                class="w-full px-3.5 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary">
+                <option value="warga">Warga / Pelapor</option>
+                <option value="relawan">Relawan Lapangan</option>
+                <option value="admin">Admin / Petugas BPBD</option>
+              </select>
+            </div>
+            <button type="submit"
+              class="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg transition-colors">
+              Daftar Akun Baru
+            </button>
+          </form>
+
+          <p class="mt-5 text-xs text-slate-500 leading-relaxed text-center">
+            Pilih salah satu peran demo di sebelah kiri untuk pengisian otomatis, atau daftarkan akun baru untuk pengujian multi-user.
+          </p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="px-6 py-5 border-t border-slate-200/80">
+    <div class="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <span>Smart Karhutla Kalimantan • Proyek Akhir Struktur Data UNESA</span>
+      <span class="font-mono-code">PUSAT KOMANDO • KALIMANTAN</span>
+    </div>
+  </footer>
+
+  <script>
+    function fillDemo(btn, user, pass) {
+      switchAuthTab("login");
+      document.getElementById("login-username").value = user;
+      document.getElementById("login-password").value = pass;
+      document.querySelectorAll(".demo-role-btn").forEach((el) => {
+        el.classList.remove("border-primary", "bg-primary/5");
+        el.classList.add("border-slate-200", "bg-white");
+      });
+      btn.classList.remove("border-slate-200", "bg-white");
+      btn.classList.add("border-primary", "bg-primary/5");
+    }
+
+    function switchAuthTab(tab) {
+      const isLogin = tab === "login";
+      document.getElementById("form-login").classList.toggle("hidden", !isLogin);
+      document.getElementById("form-register").classList.toggle("hidden", isLogin);
+      document.getElementById("tab-login-btn").className = isLogin
+        ? "pb-3 text-sm font-semibold text-primary border-b-2 border-primary transition-colors duration-150 focus:outline-none"
+        : "pb-3 text-sm font-medium text-slate-500 hover:text-slate-800 border-b-2 border-transparent transition-colors duration-150 focus:outline-none";
+      document.getElementById("tab-reg-btn").className = !isLogin
+        ? "pb-3 text-sm font-semibold text-primary border-b-2 border-primary transition-colors duration-150 focus:outline-none"
+        : "pb-3 text-sm font-medium text-slate-500 hover:text-slate-800 border-b-2 border-transparent transition-colors duration-150 focus:outline-none";
+    }
+
+    function togglePassword() {
+      const input = document.getElementById("login-password");
+      const icon = document.getElementById("toggle-password-icon");
+      const isPw = input.type === "password";
+      input.type = isPw ? "text" : "password";
+      icon.textContent = isPw ? "visibility_off" : "visibility";
+    }
+  </script>
+</body>
+</html>
