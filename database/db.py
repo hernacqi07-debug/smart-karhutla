@@ -9,11 +9,95 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 from database.geo import project_svg
 
-DEFAULT_DB_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "karhutla.db")
+BASE_DIR = os.path.dirname(os.path.dirname(__file__))
+DEFAULT_DB_PATH = os.path.join(BASE_DIR, "karhutla.db")
 
 
-def get_connection(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
-    """Open a SQLite connection with row_factory enabled."""
+def _load_dotenv() -> None:
+    """Load key=value pairs from .env if present (without overwriting existing env vars)."""
+    env_path = os.path.join(BASE_DIR, ".env")
+    if not os.path.isfile(env_path):
+        return
+    with open(env_path, encoding="utf-8") as fh:
+        for raw_line in fh:
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            os.environ.setdefault(key.strip(), val.strip().strip('"').strip("'"))
+
+
+_load_dotenv()
+
+
+class _PgCursorWrapper:
+    """Wraps a psycopg dict cursor to expose sqlite3-compatible lastrowid."""
+
+    def __init__(self, cur: Any, lastrowid: Optional[int] = None) -> None:
+        self._cur = cur
+        self.lastrowid = lastrowid
+
+    def fetchone(self) -> Any:
+        return self._cur.fetchone()
+
+    def fetchall(self) -> list[Any]:
+        return self._cur.fetchall()
+
+    def __iter__(self) -> Any:
+        return iter(self._cur)
+
+
+class PostgresCompatConnection:
+    """Lightweight adapter so existing SQLite `?` queries run seamlessly on Supabase PostgreSQL."""
+
+    def __init__(self, dsn: str) -> None:
+        import psycopg
+        from psycopg.rows import dict_row
+
+        self._conn = psycopg.connect(dsn, row_factory=dict_row)
+
+    def execute(self, sql: str, params: tuple[Any, ...] = ()) -> _PgCursorWrapper:
+        pg_sql = sql.replace("?", "%s")
+        stripped = pg_sql.lstrip().upper()
+        lastrowid: Optional[int] = None
+        if stripped.startswith("INSERT") and "RETURNING" not in stripped:
+            pg_sql = f"{pg_sql.rstrip(';')} RETURNING id"
+            cur = self._conn.execute(pg_sql, params)
+            row = cur.fetchone()
+            if row and "id" in row:
+                lastrowid = row["id"]
+            return _PgCursorWrapper(cur, lastrowid)
+        cur = self._conn.execute(pg_sql, params)
+        return _PgCursorWrapper(cur)
+
+    def executemany(self, sql: str, seq_of_params: list[tuple[Any, ...]]) -> None:
+        pg_sql = sql.replace("?", "%s")
+        with self._conn.cursor() as cur:
+            cur.executemany(pg_sql, seq_of_params)
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+def _resolve_dsn(db_path: str) -> Optional[str]:
+    """Return Postgres DSN if db_path is a Postgres URL or DATABASE_URL is configured for default DB."""
+    if db_path.startswith(("postgres://", "postgresql://")):
+        return db_path
+    if db_path == DEFAULT_DB_PATH:
+        env_url = os.environ.get("DATABASE_URL", "").strip()
+        if env_url.startswith(("postgres://", "postgresql://")):
+            return env_url
+    return None
+
+
+def get_connection(db_path: str = DEFAULT_DB_PATH) -> Any:
+    """Open a PostgreSQL (Supabase) or SQLite connection with dict-like row access."""
+    pg_dsn = _resolve_dsn(db_path)
+    if pg_dsn:
+        return PostgresCompatConnection(pg_dsn)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -22,6 +106,9 @@ def get_connection(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
 
 def init_db(db_path: str = DEFAULT_DB_PATH) -> None:
     """Create tables if they do not exist and populate initial simulation data."""
+    if _resolve_dsn(db_path):
+        # Schema and seed data are managed via Supabase migrations
+        return
     conn = get_connection(db_path)
     try:
         conn.executescript(
@@ -434,7 +521,9 @@ def create_user(
         )
         conn.commit()
         return True, "Registrasi berhasil."
-    except sqlite3.IntegrityError:
-        return False, "Username sudah digunakan."
+    except Exception as exc:
+        if isinstance(exc, sqlite3.IntegrityError) or type(exc).__name__ in ("IntegrityError", "UniqueViolation"):
+            return False, "Username sudah digunakan."
+        raise
     finally:
         conn.close()
