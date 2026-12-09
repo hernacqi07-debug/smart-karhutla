@@ -24,7 +24,7 @@ Aplikasi web pemetaan, antrean respons cepat, pengelolaan patroli, dan pencarian
 
 ## 3. Arsitektur & Penerapan 6 Struktur Data Wajib + Multi-User DB
 
-Seluruh struktur data diimplementasikan secara manual di folder [`structures/`](structures/) dan terintegrasi langsung dengan database **SQLite Multi-User** ([`database/db.py`](database/db.py)):
+Seluruh struktur data diimplementasikan secara manual di folder [`structures/`](structures/). Basis datanya adalah **SQLite lokal** (`karhutla.db`), tetapi proyek mendukung **PostgreSQL/Supabase** secara opsional lewat variabel lingkungan `DATABASE_URL` — cukup set di `.env` dan aplikasi otomatis beralih ke database cloud. Lihat [`.env.example`](.env.example) untuk contoh konfigurasi.
 
 | No | Konsep Wajib | Implementasi & File | Fungsi di Aplikasi | Operasi Utama & Kompleksitas |
 | --- | --- | --- | --- | --- |
@@ -55,15 +55,24 @@ Seluruh struktur data diimplementasikan secara manual di folder [`structures/`](
 git clone https://github.com/hernacqi07-debug/smart-karhutla-kalimantan.git
 cd smart-karhutla-kalimantan
 
-# 2. Buat virtual environment & install dependensi
+# 2. (Opsional) Buat .env dari contoh berikut
+copy .env.example .env
+# edit .env untuk set DATABASE_URL=jika ingin pakai Supabase/PostgreSQL
+
+# 3. Buat virtual environment & install dependensi
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# 3. Jalankan server Flask
+# 4. Jalankan server Flask
 python app.py
 ```
 Buka browser dan kunjungi **`http://127.0.0.1:5000`**.
+
+### Pengaturan Database
+- **SQLite** (default): langsung pakai `karhutla.db` di folder root.
+- **Supabase/PostgreSQL**: set `DATABASE_URL` di `.env` (format: `postgresql://user:password@host:port/dbname` atau `postgres://...`).  
+  Lihat contoh di [`.env.example`](.env.example).
 
 ### Akun Demo Multi-User
 Tersedia tombol pengisian otomatis di halaman login:
@@ -76,20 +85,28 @@ Tersedia tombol pengisian otomatis di halaman login:
 ## 5. Bukti Pengujian
 
 ### Pengujian Otomatis (`pytest`)
-Pengujian unit untuk seluruh 6 struktur data dan alur API multi-user (`tests/test_structures.py`) dapat dijalankan dengan:
+Pengujian otomatis (`pytest`) mencakup **14 test** (6 struktur data + 8 integrasi + nationwide):
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
 ```
-Hasil pengujian:
+Hasil pengujian (terbaru):
 ```text
-tests/test_structures.py::test_stack_lifo_operations PASSED              [ 16%]
-tests/test_structures.py::test_queue_fifo_operations PASSED              [ 33%]
-tests/test_structures.py::test_linked_list_dynamic_and_repeat PASSED     [ 50%]
-tests/test_structures.py::test_tree_and_recursive_aggregation PASSED     [ 66%]
-tests/test_structures.py::test_graph_dijkstra_bfs_dfs PASSED             [ 83%]
-tests/test_structures.py::test_flask_multiuser_and_queue_undo_flow PASSED [100%]
+tests/test_structures.py::test_stack_lifo_operations PASSED           [ 14%]
+tests/test_structures.py::test_queue_fifo_operations PASSED           [ 21%]
+tests/test_structures.py::test_linked_list_dynamic_and_repeat PASSED  [ 29%]
+tests/test_structures.py::test_tree_and_recursive_aggregation PASSED  [ 43%]
+tests/test_structures.py::test_graph_dijkstra_bfs_dfs PASSED           [ 50%]
+tests/test_structures.py::test_flask_multiuser_and_queue_undo_flow PASSED [ 57%]
+tests/test_nationwide.py::test_ada_38_provinsi PASSED              [ 64%]
+tests/test_nationwide.py::test_provinsi_terdekat PASSED           [ 71%]
+tests/test_nationwide.py::test_batas_indonesia PASSED                [ 78%]
+tests/test_nationwide.py::test_laporan_dengan_pin_menyimpan_koordinat_dan_provinsi PASSED [ 86%]
+tests/test_nationwide.py::test_pin_di_luar_indonesia_ditolak PASSED    [ 93%]
+tests/test_nationwide.py::test_meta_berisi_provinsi PASSED          [ 100%]
+tests/test_nationwide.py::test_migrasi_idempoten_dan_akar_indonesia PASSED [ 100%]
+tests/test_nationwide.py::test_rute_nasional_terhubung PASSED      [ 100%]
 
-============================== 6 passed in 0.86s ==============================
+============================== 14 passed in ~2s ==============================
 ```
 
 ### Pengujian Interaktif di Browser
