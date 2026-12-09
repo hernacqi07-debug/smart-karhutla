@@ -1,4 +1,4 @@
-"""Flask web application for Smart Karhutla Kalimantan."""
+"""Flask web application for Smart Karhutla Indonesia."""
 
 from __future__ import annotations
 from functools import wraps
@@ -8,6 +8,7 @@ from typing import Any, Callable
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 
 from database.db import DEFAULT_DB_PATH, authenticate_user, create_user, get_connection, init_db
+from database.geo import INDONESIA_BOUNDS, PROVINCE_NAMES, nearest_province, parse_coordinates, provinces_payload
 from structures import (
     ActivityStack,
     GraphNode,
@@ -156,7 +157,7 @@ class KarhutlaEngine:
 def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     """Create and configure the Flask application."""
     app = Flask(__name__)
-    app.secret_key = os.environ.get("KARHUTLA_SECRET_KEY", "smart-karhutla-kalimantan-dev-key")
+    app.secret_key = os.environ.get("KARHUTLA_SECRET_KEY", "smart-karhutla-dev-key")
 
     init_db(db_path)
     engine = KarhutlaEngine(db_path)
@@ -273,14 +274,37 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
             }
         )
 
+    @app.route("/api/meta", methods=["GET"])
+    @login_required
+    def api_meta() -> Any:
+        """Metadata nasional: daftar 38 provinsi dan batas wilayah Indonesia (untuk peta & formulir)."""
+        return jsonify({"provinces": provinces_payload(), "bounds": INDONESIA_BOUNDS})
+
     @app.route("/api/reports", methods=["POST"])
     @login_required
     def api_submit_report() -> Any:
         data = request.get_json(silent=True) or {}
         location_name = (data.get("location_name") or "").strip()
-        province = (data.get("province") or "Kalimantan Tengah").strip()
+        province = (data.get("province") or "").strip()
         severity = (data.get("severity") or "Sedang").strip()
         description = (data.get("description") or "").strip()
+
+        try:
+            coords = parse_coordinates(data.get("lat"), data.get("lng"))
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        lat, lng = coords if coords else (None, None)
+
+        # Provinsi: pakai pilihan pelapor bila valid, jika tidak tentukan otomatis dari titik di peta.
+        if province not in PROVINCE_NAMES:
+            if coords:
+                province = nearest_province(lat, lng)
+            elif province:
+                return jsonify({"error": "Provinsi tidak dikenali."}), 400
+            else:
+                province = "Kalimantan Tengah"
+        if not location_name and coords:
+            location_name = f"Titik {lat:.4f}, {lng:.4f}"
         if not location_name or not description:
             return jsonify({"error": "Nama lokasi dan deskripsi wajib diisi."}), 400
         if severity not in ("Rendah", "Sedang", "Tinggi", "Kritis"):
@@ -290,9 +314,9 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
         conn = get_connection(db_path)
         try:
             cur = conn.execute(
-                "INSERT INTO reports (reporter_name, reporter_role, location_name, province, severity, description, status) "
-                "VALUES (?, ?, ?, ?, ?, ?, 'queued')",
-                (user["full_name"], user["role"], location_name, province, severity, description),
+                "INSERT INTO reports (reporter_name, reporter_role, location_name, province, severity, description, status, lat, lng) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
+                (user["full_name"], user["role"], location_name, province, severity, description, lat, lng),
             )
             conn.commit()
             report = dict(conn.execute("SELECT * FROM reports WHERE id = ?", (cur.lastrowid,)).fetchone())
@@ -306,7 +330,13 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
             f"Laporan baru masuk antrean: {location_name} ({severity})",
             {"type": "delete_report", "report_id": report["id"]},
         )
-        return jsonify({"message": "Laporan masuk ke Queue antrean.", "report": report}), 201
+        return jsonify(
+            {
+                "message": "Laporan masuk ke Queue antrean.",
+                "report": report,
+                "queue_position": engine.report_queue.size(),
+            }
+        ), 201
 
     @app.route("/api/reports/process", methods=["POST"])
     @login_required

@@ -1,538 +1,303 @@
-// Main Frontend Controller for Smart Karhutla Kalimantan
+/* Smart Karhutla Indonesia — kontroler frontend utama. */
+"use strict";
 
 const TAB_TITLES = {
-  overview: "Ringkasan Operasional",
-  graph: "Peta & Jalur Evakuasi Aman",
-  queue_stack: "Laporan Kebakaran & Riwayat",
-  tree: "Wilayah Terdampak Kalimantan",
-  patrol: "Jadwal Patroli Lapangan",
-  lab: "Lab Pengujian Interaktif Struktur Data",
+  overview: "Ringkasan", map: "Peta", reports: "Laporan & riwayat", regions: "Wilayah terdampak", patrol: "Jadwal patroli", lab: "Lab struktur data",
 };
-
 let presentationMode = false;
-
-function applyPresentationMode(enabled) {
-  presentationMode = USER_ROLE === "admin" && Boolean(enabled);
-  document.querySelectorAll(".pres-only").forEach((el) => {
-    el.classList.toggle("hidden", !presentationMode);
-  });
-  const toggleEl = document.getElementById("pres-toggle");
-  if (toggleEl) toggleEl.checked = presentationMode;
-}
-
-function togglePresentationMode(enabled) {
-  localStorage.setItem("karhutla_pres_mode", enabled ? "1" : "0");
-  applyPresentationMode(enabled);
-  if (!enabled && !document.getElementById("tab-lab").classList.contains("hidden")) {
-    switchTab("overview");
-  }
-  showToast(enabled ? "Mode Presentasi aktif: Struktur Data & SDGs ditampilkan." : "Mode Operasional aktif: Tampilan bersih untuk pengguna.");
-}
-
-function showToast(msg, isError = false) {
-  const el = document.getElementById("toast");
-  el.textContent = msg;
-  el.className = `fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-lg text-xs font-medium shadow-lg border ${
-    isError
-      ? "bg-red-900 border-red-700 text-white"
-      : "bg-slate-900 border-slate-800 text-white"
-  }`;
-  el.classList.remove("hidden");
-  setTimeout(() => el.classList.add("hidden"), 3500);
-}
+let currentTab = null;
+let reportView = "queue";
+const openNodes = new Set();
+let treeSeeded = false;
+const CAN_EDIT = USER_ROLE === "admin" || USER_ROLE === "relawan";
 
 async function apiFetch(url, options = {}) {
-  const res = await fetch(url, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || "Terjadi kesalahan pada server.");
-  }
+  const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...options });
+  let data = {};
+  try { data = await res.json(); } catch (e) { /* respons bukan JSON */ }
+  if (res.status === 401) { location.href = "/login"; throw new Error("Sesi berakhir, silakan masuk lagi."); }
+  if (!res.ok) throw new Error(data.error || "Terjadi kesalahan pada server.");
   return data;
 }
 
-function switchTab(tabName) {
-  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.add("hidden"));
-  document.getElementById(`tab-${tabName}`).classList.remove("hidden");
-
-  const titleEl = document.getElementById("page-title");
-  if (titleEl && TAB_TITLES[tabName]) {
-    titleEl.textContent = TAB_TITLES[tabName];
-  }
-
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
-    const active = btn.dataset.tab === tabName;
-    btn.classList.toggle("border-primary", active);
-    btn.classList.toggle("text-primary", active);
-    btn.classList.toggle("font-semibold", active);
-    btn.classList.toggle("border-transparent", !active);
-    btn.classList.toggle("text-slate-500", !active);
-    btn.classList.toggle("hover:text-slate-900", !active);
-  });
-
-  if (tabName === "overview") loadOverview();
-  if (tabName === "graph") loadGraph();
-  if (tabName === "queue_stack") loadQueueAndStack();
-  if (tabName === "tree") loadRegions();
-  if (tabName === "patrol") loadPatrols();
-  if (tabName === "lab") loadLabState();
+/* ---------- Mode presentasi ---------- */
+function applyPresentationMode(on) {
+  presentationMode = USER_ROLE === "admin" && Boolean(on);
+  document.querySelectorAll(".pres-only").forEach((el) => { el.hidden = !presentationMode; });
+  const sw = document.getElementById("pres-toggle");
+  if (sw) sw.setAttribute("aria-checked", presentationMode);
+  requestAnimationFrame(movePill);
+}
+function togglePresentationMode() {
+  const next = !presentationMode;
+  try { localStorage.setItem("karhutla_pres_mode", next ? "1" : "0"); } catch (e) {}
+  applyPresentationMode(next);
+  if (!next && currentTab === "lab") switchTab("overview");
+  showToast(next ? "Mode presentasi aktif: label struktur data ditampilkan." : "Mode operasional: tampilan bersih untuk pengguna.", "info");
 }
 
-// -------------------- 1. OVERVIEW --------------------
+/* ---------- Navigasi ---------- */
+function movePill() {
+  const pill = document.getElementById("nav-pill"), a = document.querySelector('.nav-item[aria-current="page"]');
+  if (!pill || !a || !a.offsetWidth) { if (pill) pill.style.opacity = 0; return; }
+  pill.style.opacity = 1;
+  pill.style.width = a.offsetWidth + "px"; pill.style.height = a.offsetHeight + "px";
+  pill.style.transform = `translate(${a.offsetLeft}px, ${a.offsetTop}px)`;
+}
+function switchTab(name) {
+  if (!document.getElementById("tab-" + name)) name = "overview";
+  if (name !== "map" && typeof reportMode !== "undefined" && reportMode) exitReportMode(true);
+  document.querySelectorAll(".tab-panel").forEach((p) => {
+    const on = p.id === "tab-" + name;
+    p.hidden = !on;
+    if (on) { p.style.animation = "none"; void p.offsetWidth; p.style.animation = ""; replay(p); }
+  });
+  document.querySelectorAll(".nav-item").forEach((b) => { if (b.dataset.tab === name) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  document.getElementById("page-title").textContent = TAB_TITLES[name] || "";
+  currentTab = name;
+  try { history.replaceState(null, "", "#" + name); } catch (e) {}
+  window.scrollTo({ top: 0 });
+  movePill();
+  if (name === "overview") loadOverview();
+  if (name === "map") onMapShown();
+  if (name === "reports") loadReports();
+  if (name === "regions") loadRegions();
+  if (name === "patrol") loadPatrols();
+  if (name === "lab") loadLabState();
+}
+
+/* ---------- Badge antrean di navigasi ---------- */
+async function refreshBadges() {
+  try {
+    const ov = await apiFetch("/api/overview");
+    const c = document.getElementById("nav-count");
+    c.textContent = ov.queued_reports_count; c.hidden = !ov.queued_reports_count;
+    return ov;
+  } catch (e) { return null; }
+}
+
+/* ---------- 1. Ringkasan ---------- */
+const sevIcon = { Rendah: "i-flag", Sedang: "i-flag", Tinggi: "i-flame", Kritis: "i-flame" };
+function flattenTree(n, out = []) { out.push(n); (n.children || []).forEach((c) => flattenTree(c, out)); return out; }
+
 async function loadOverview() {
   try {
-    const data = await apiFetch("/api/overview");
-    document.getElementById("kpi-burned").textContent = `${data.total_burned_ha_recursive} ha`;
-    document.getElementById("kpi-hotspots").textContent = data.total_hotspots_recursive;
-    document.getElementById("kpi-queue").textContent = data.queued_reports_count;
-    document.getElementById("kpi-patrol").textContent = data.patrol_units_count;
+    const [ov, rg] = await Promise.all([apiFetch("/api/overview"), apiFetch("/api/regions")]);
+    animateNumber(document.getElementById("kpi-burned"), ov.total_burned_ha_recursive, { decimals: 1 });
+    animateNumber(document.getElementById("kpi-hotspots"), ov.total_hotspots_recursive);
+    animateNumber(document.getElementById("kpi-queue"), ov.queued_reports_count);
+    animateNumber(document.getElementById("kpi-patrol"), ov.patrol_units_count);
+    const c = document.getElementById("nav-count"); c.textContent = ov.queued_reports_count; c.hidden = !ov.queued_reports_count;
 
-    const listEl = document.getElementById("overview-reports");
-    listEl.innerHTML = data.all_reports
-      .slice(0, 6)
-      .map(
-        (r) => `
-      <div class="py-3 flex flex-wrap justify-between items-start gap-2">
-        <div>
-          <p class="font-semibold text-slate-900">#${r.id} ${r.location_name} <span class="font-normal text-slate-500">(${r.province})</span></p>
-          <p class="text-slate-600 mt-0.5">${r.description}</p>
-        </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-medium">${r.severity}</span>
-          <span class="px-2 py-0.5 rounded font-mono-tabular ${
-            r.status === "queued"
-              ? "bg-slate-100 text-slate-700 border border-slate-200"
-              : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-          }">${r.status}</span>
-        </div>
-      </div>`
-      )
-      .join("");
-  } catch (err) {
-    showToast(err.message, true);
-  }
+    const provs = rg.tree ? flattenTree(rg.tree).filter((n) => n.level === "Provinsi" && n.subtree_burned_ha > 0).sort((a, b) => b.subtree_burned_ha - a.subtree_burned_ha) : [];
+    animateNumber(document.getElementById("kpi-prov"), provs.length);
+    const max = provs.length ? provs[0].subtree_burned_ha : 1;
+    const rank = document.getElementById("rank-list");
+    rank.innerHTML = provs.slice(0, 5).map((p, i) => `
+      <div class="rank-row"><span class="name" title="${esc(p.name)}">${esc(p.name)}</span><div class="bar"><i data-w="${(p.subtree_burned_ha / max) * 100}" style="--i:${i}"></i></div><span class="val">${p.subtree_burned_ha.toLocaleString("id-ID", { maximumFractionDigits: 1 })} ha</span></div>`).join("")
+      || '<div class="empty"><span>Belum ada data wilayah terdampak.</span></div>';
+    requestAnimationFrame(() => requestAnimationFrame(() => rank.querySelectorAll(".bar i").forEach((b) => { b.style.width = b.dataset.w + "%"; })));
+
+    const list = document.getElementById("overview-reports");
+    list.innerHTML = ov.all_reports.slice(0, 5).map((r) => `
+      <div class="row-item">
+        <div class="sev-ic" data-sev="${esc(r.severity)}"><svg class="ic"><use href="#${sevIcon[r.severity] || "i-flag"}"/></svg></div>
+        <div class="row-main"><div class="row-title">${esc(r.location_name)}</div>
+          <div class="row-sub"><span>${esc(r.province)}</span><span class="faint">${esc(timeAgo(r.created_at))}</span></div></div>
+        <span class="badge" data-sev="${esc(r.severity)}">${esc(r.severity)}</span>
+      </div>`).join("") || '<div class="empty"><span>Belum ada laporan.</span></div>';
+  } catch (err) { showToast(err.message, true); }
 }
 
-// -------------------- 2. GRAPH & MAP --------------------
-async function loadGraph() {
+/* ---------- 3. Laporan & riwayat ---------- */
+function setReportView(v) { reportView = v; Seg.select(document.getElementById("report-seg"), v); loadReports(); }
+
+function statusBadge(s) {
+  const map = { queued: ["Menunggu", "line"], verified: ["Terverifikasi", "ok"], resolved: ["Selesai", "pine"] };
+  const [t, c] = map[s] || [s, "line"];
+  return `<span class="badge ${c}">${esc(t)}</span>`;
+}
+function reportCard(r, front, i) {
+  return `<article class="card report ${front ? "front" : ""} reveal" data-sev="${esc(r.severity)}" style="--i:${i}">
+    <div class="report-top"><div style="min-width:0"><h4>${esc(r.location_name)}</h4><div class="muted" style="font-size:13px">${esc(r.province)}</div></div>
+      <span class="badge" data-sev="${esc(r.severity)}"><span class="sdot"></span>${esc(r.severity)}</span></div>
+    <p>${esc(r.description)}</p>
+    <div class="report-meta"><span><svg class="ic"><use href="#i-user"/></svg>${esc(r.reporter_name)}</span><span><svg class="ic"><use href="#i-clock"/></svg>${esc(timeAgo(r.created_at))}</span>
+      ${statusBadge(r.status)}${front ? '<span class="badge pine">Diproses berikutnya</span>' : ""}</div>
+    ${r.lat != null ? `<div class="report-actions"><button type="button" class="btn btn-tonal sm" onclick="focusReportOnMap(${Number(r.id)})"><span class="btn-label"><svg class="ic sm"><use href="#i-pin"/></svg>Lihat di peta</span></button></div>` : ""}
+  </article>`;
+}
+const actionIcon = { ENQUEUE_REPORT: "i-flag", DEQUEUE_VERIFY: "i-check", TOGGLE_EDGE: "i-route", ADD_REGION: "i-tree", INIT: "i-info" };
+
+async function loadReports() {
   try {
-    const graphData = await apiFetch("/api/graph");
-    renderGraphVisuals(graphData, currentHighlightedPath);
-
-    const populateByType = (elId, nodeType, defaultId) => {
-      const sel = document.getElementById(elId);
-      if (!sel) return;
-      const prev = sel.value || defaultId;
-      const filtered = graphData.nodes.filter((n) => n.node_type === nodeType);
-      sel.innerHTML = filtered.map((n) => `<option value="${n.id}">${n.name}</option>`).join("");
-      if (filtered.some((n) => n.id === prev)) sel.value = prev;
-    };
-
-    populateByType("route-posko", "posko", "POSKO_PLK");
-    populateByType("route-water", "water", "AIR_KAH");
-    populateByType("route-hotspot", "hotspot", "API_SEB");
-    populateByType("route-evacuation", "evacuation", "EVAK_PLK");
-
-    const edgeEl = document.getElementById("edge-list");
-    const canEdit = USER_ROLE === "admin" || USER_ROLE === "relawan";
-    edgeEl.innerHTML = graphData.edges
-      .map((e) => {
-        const nextStatus = e.status === "open" ? "blocked" : "open";
-        return `
-        <div class="py-2 flex items-center justify-between gap-2">
-          <span class="font-mono-tabular text-slate-700">${e.src} ↔ ${e.dst} <span class="text-slate-400">(${e.distance_km} km)</span></span>
-          ${
-            canEdit
-              ? `<button type="button" onclick="toggleEdge('${e.src}', '${e.dst}', '${nextStatus}')" class="px-2 py-0.5 rounded text-[11px] font-mono-tabular font-medium ${
-                  e.status === "open"
-                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                    : "bg-red-50 text-red-700 border border-red-200"
-                }">${e.status}</button>`
-              : `<span class="text-slate-500 font-mono-tabular">${e.status}</span>`
-          }
-        </div>`;
-      })
-      .join("");
-
-    if (leafletMap && mapMode === "leaflet") {
-      setTimeout(() => leafletMap.invalidateSize(), 120);
-    }
-  } catch (err) {
-    showToast(err.message, true);
-  }
+    const qv = document.getElementById("queue-search").value || "", sv = document.getElementById("stack-search").value || "";
+    const [q, s] = await Promise.all([apiFetch(`/api/reports?q=${encodeURIComponent(reportView === "queue" ? qv : "")}`), apiFetch(`/api/stack?q=${encodeURIComponent(sv)}`)]);
+    let list;
+    if (reportView === "queue") list = q.queue;
+    else { const k = qv.trim().toLowerCase(); list = q.all_reports.filter((r) => !k || (r.location_name + r.description + r.province + r.reporter_name).toLowerCase().includes(k)); }
+    document.getElementById("queue-sub").textContent = reportView === "queue" ? `${q.queue_size} laporan menunggu verifikasi` : `${q.all_reports.length} laporan, semua status`;
+    document.getElementById("queue-list").innerHTML = list.length
+      ? list.map((r, i) => reportCard(r, reportView === "queue" && i === 0 && !qv, i)).join("")
+      : `<div class="empty"><svg class="ic"><use href="#i-flag"/></svg><b>${reportView === "queue" ? "Antrean kosong" : "Tidak ada laporan"}</b><span>${reportView === "queue" ? "Semua laporan sudah diverifikasi." : "Coba kata kunci lain."}</span></div>`;
+    document.getElementById("stack-list").innerHTML = s.items.length
+      ? s.items.map((it, i) => `<div class="tl-item ${i === 0 ? "top" : ""} reveal" style="--i:${i}"><div class="tl-ic"><svg class="ic sm"><use href="#${actionIcon[it.action_type] || "i-info"}"/></svg></div>
+          <div class="tl-body"><b>${esc(it.summary)}</b><p class="mono" style="font-size:11.5px">${esc(it.action_type)}${presentationMode && i === 0 ? " · TOP" : ""}</p><small>${esc(it.actor)} · ${esc(timeAgo(it.created_at))}</small></div></div>`).join("")
+      : `<div class="empty"><svg class="ic"><use href="#i-clock"/></svg><span>Belum ada aktivitas.</span></div>`;
+    const c = document.getElementById("nav-count"); c.textContent = q.queue_size; c.hidden = !q.queue_size;
+  } catch (err) { showToast(err.message, true); }
 }
-
-async function findRoute() {
-  try {
-    const posko = document.getElementById("route-posko").value;
-    const water = document.getElementById("route-water").value;
-    const hotspot = document.getElementById("route-hotspot").value;
-    const evacuation = document.getElementById("route-evacuation").value;
-    const waypoints = [posko, water, hotspot, evacuation].filter(Boolean).join(",");
-
-    const res = await apiFetch(`/api/graph/route?waypoints=${encodeURIComponent(waypoints)}`);
-    const d = res.dijkstra;
-    const resultEl = document.getElementById("route-result");
-
-    if (d.found) {
-      renderGraphVisuals(currentGraphData, d.path);
-      const legsHtml = (d.legs || [])
-        .map(
-          (leg, i) =>
-            `<div class="flex justify-between text-[11px] text-slate-600"><span>Tahap ${i + 1}: ${leg.from} → ${leg.to}</span><span class="font-mono-tabular">${leg.distance_km} km</span></div>`
-        )
-        .join("");
-
-      resultEl.innerHTML = `
-        <div class="flex items-baseline justify-between">
-          <span class="text-xl font-semibold font-mono-tabular text-slate-900">${d.total_distance_km} km</span>
-          <span class="pres-only ${presentationMode ? "" : "hidden"} text-[11px] font-mono-tabular text-primary">Dijkstra 4-Tahap</span>
-        </div>
-        <div class="p-2 rounded bg-primary/5 border border-primary/20 text-primary font-mono-tabular text-[11px]">
-          ${d.path.join(" → ")}
-        </div>
-        <div class="space-y-1 pt-1">${legsHtml}</div>
-        <div class="pres-only ${presentationMode ? "" : "hidden"} text-[11px] text-slate-400 font-mono-tabular pt-1">BFS: ${res.bfs.join(" → ")}</div>
-        <div class="pres-only ${presentationMode ? "" : "hidden"} text-[11px] text-slate-400 font-mono-tabular">DFS Rekursif: ${res.dfs_recursive.join(" → ")}</div>
-      `;
-    } else {
-      renderGraphVisuals(currentGraphData, []);
-      resultEl.innerHTML = `<span class="text-red-700 font-semibold">Tidak ada jalur terbuka${
-        d.failed_segment ? ` pada segmen ${d.failed_segment}` : ""
-      } (terblokir asap/api).</span>`;
-    }
-  } catch (err) {
-    showToast(err.message, true);
-  }
-}
-
-async function toggleEdge(src, dst, status) {
-  try {
-    const res = await apiFetch("/api/graph/edge/toggle", {
-      method: "POST",
-      body: JSON.stringify({ src, dst, status }),
-    });
-    showToast(res.message);
-    await loadGraph();
-    await findRoute();
-  } catch (err) {
-    showToast(err.message, true);
-  }
-}
-
-// -------------------- 3. QUEUE & STACK --------------------
-async function loadQueueAndStack() {
-  try {
-    const qKw = encodeURIComponent(document.getElementById("queue-search")?.value || "");
-    const sKw = encodeURIComponent(document.getElementById("stack-search")?.value || "");
-    const [qData, sData] = await Promise.all([
-      apiFetch(`/api/reports?q=${qKw}`),
-      apiFetch(`/api/stack?q=${sKw}`),
-    ]);
-
-    document.getElementById("queue-list").innerHTML = qData.queue.length
-      ? qData.queue
-          .map(
-            (r, idx) => `
-          <div class="py-3 flex justify-between items-start gap-2">
-            <div>
-              <div class="font-semibold text-slate-900">${idx === 0 ? '<span class="text-primary font-mono-tabular">[FRONT] </span>' : ""}#${r.id} ${r.location_name} <span class="font-normal text-slate-500">(${r.province})</span></div>
-              <div class="text-slate-600 mt-0.5">${r.description}</div>
-              <div class="text-[11px] text-slate-400 mt-1">Pelapor: ${r.reporter_name}</div>
-            </div>
-            <span class="h-fit px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-medium">${r.severity}</span>
-          </div>`
-          )
-          .join("")
-      : `<p class="py-3 text-slate-500">Antrean (Queue) kosong.</p>`;
-
-    document.getElementById("stack-list").innerHTML = sData.items.length
-      ? sData.items
-          .map(
-            (item, idx) => `
-          <div class="py-3">
-            <div class="flex justify-between items-center">
-              <span class="font-semibold font-mono-tabular text-slate-900">${idx === 0 ? '<span class="text-primary">[TOP] </span>' : ""}${item.action_type}</span>
-              <span class="text-slate-400 font-mono-tabular text-[11px]">${item.actor}</span>
-            </div>
-            <div class="text-slate-600 mt-0.5">${item.summary}</div>
-          </div>`
-          )
-          .join("")
-      : `<p class="py-3 text-slate-500">Stack riwayat kosong.</p>`;
-  } catch (err) {
-    showToast(err.message, true);
-  }
-}
-
-async function submitReport() {
-  try {
-    const payload = {
-      location_name: document.getElementById("rep-loc").value,
-      province: document.getElementById("rep-prov").value,
-      severity: document.getElementById("rep-sev").value,
-      description: document.getElementById("rep-desc").value,
-    };
-    const res = await apiFetch("/api/reports", { method: "POST", body: JSON.stringify(payload) });
-    showToast(res.message);
-    document.getElementById("rep-loc").value = "";
-    document.getElementById("rep-desc").value = "";
-    loadQueueAndStack();
-  } catch (err) {
-    showToast(err.message, true);
-  }
-}
-
 async function processNextReport() {
-  try {
-    const res = await apiFetch("/api/reports/process", { method: "POST" });
-    showToast(res.message);
-    loadQueueAndStack();
-  } catch (err) {
-    showToast(err.message, true);
-  }
+  const btn = document.getElementById("btn-verify");
+  try { btnState(btn, "loading"); const res = await apiFetch("/api/reports/process", { method: "POST" }); btnState(btn, "done"); showToast(res.message); loadReports(); }
+  catch (err) { btnState(btn, null); showToast(err.message, true); }
 }
-
 async function undoLastAction() {
-  try {
-    const res = await apiFetch("/api/undo", { method: "POST" });
-    showToast(res.message);
-    loadQueueAndStack();
-  } catch (err) {
-    showToast(err.message, true);
-  }
+  const btn = document.getElementById("btn-undo");
+  try { btnState(btn, "loading"); const res = await apiFetch("/api/undo", { method: "POST" }); btnState(btn, "done"); showToast(res.message); loadReports(); }
+  catch (err) { btnState(btn, null); showToast(err.message, true); }
 }
 
-// -------------------- 4. TREE & REKURSIF --------------------
-function renderTreeNodeHtml(node, depth = 0) {
+/* ---------- 4. Wilayah (pohon yang bisa dilipat) ---------- */
+function regionBadge(s) {
+  const k = { Kritis: "Kritis", Tinggi: "Tinggi", Waspada: "Sedang", Sedang: "Sedang", Rendah: "Rendah", Normal: "Rendah" }[s];
+  if (k) return `<span class="badge" data-sev="${k}">${esc(s)}</span>`;
+  return `<span class="badge ember">${esc(s)}</span>`;
+}
+function treeHTML(node, parentTotal, hits, searching, depth = 0) {
+  const kids = node.children || [], open = openNodes.has(node.id) || searching;
+  const pct = parentTotal > 0 ? Math.max(node.subtree_burned_ha > 0 ? 3 : 0, (node.subtree_burned_ha / parentTotal) * 100) : 0;
   const canDelete = USER_ROLE === "admin" && node.id !== 1;
-  const childrenHtml = (node.children || []).map((c) => renderTreeNodeHtml(c, depth + 1)).join("");
-  return `
-    <div style="margin-left: ${depth * 14}px" class="p-3 rounded-lg bg-slate-50 border border-slate-200 my-1.5">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono-tabular text-[10px] mr-1">${node.level}</span>
-          <strong class="text-slate-900">${node.name}</strong>
-          <span class="text-slate-500 ml-2 font-mono-tabular text-[11px]">Subtree: <strong class="text-primary">${node.subtree_burned_ha} ha</strong> • ${node.subtree_hotspots} titik</span>
-        </div>
-        <div class="flex items-center gap-2">
-          <span class="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700 text-[11px]">${node.status}</span>
-          ${
-            canDelete
-              ? `<button type="button" onclick="deleteRegion(${node.id})" class="px-2 py-0.5 rounded bg-red-50 border border-red-200 text-red-700 text-[11px]">Hapus</button>`
-              : ""
-          }
-        </div>
+  return `<div class="tnode ${hits.has(node.id) ? "hit" : ""}" data-id="${node.id}" data-open="${open && kids.length ? "true" : "false"}">
+    <div class="trow">
+      <button type="button" class="disc ${kids.length ? "" : "leaf"}" onclick="toggleNode(${node.id}, this)" aria-label="Buka atau tutup ${esc(node.name)}" aria-expanded="${open}"><svg class="ic"><use href="#i-chev-r"/></svg></button>
+      <div class="tmain">
+        <div class="tname"><span class="name">${esc(node.name)}</span><span class="level-chip">${esc(node.level)}</span></div>
+        <div class="tsub"><div class="bar"><i style="width:${pct}%"></i></div><span class="num">${node.subtree_burned_ha.toLocaleString("id-ID", { maximumFractionDigits: 1 })} ha · ${node.subtree_hotspots} titik</span></div>
       </div>
-      ${childrenHtml}
+      ${regionBadge(node.status)}
+      ${canDelete ? `<button type="button" class="icon-btn" style="width:32px;height:32px" onclick="deleteRegion(${node.id}, '${esc(node.name).replace(/'/g, "&#39;")}')" aria-label="Hapus ${esc(node.name)}"><svg class="ic sm"><use href="#i-trash"/></svg></button>` : ""}
     </div>
-  `;
+    ${kids.length ? `<div class="tkids"><div class="tkids-in">${kids.map((c) => treeHTML(c, node.subtree_burned_ha, hits, searching, depth + 1)).join("")}</div></div>` : ""}
+  </div>`;
 }
-
+function toggleNode(id, btn) {
+  const el = btn.closest(".tnode"), open = el.dataset.open !== "true";
+  el.dataset.open = open; btn.setAttribute("aria-expanded", open);
+  open ? openNodes.add(id) : openNodes.delete(id);
+}
 async function loadRegions() {
   try {
-    const kw = document.getElementById("tree-search")?.value || "";
+    const kw = (document.getElementById("tree-search").value || "").trim();
     const data = await apiFetch(`/api/regions?q=${encodeURIComponent(kw)}`);
-    document.getElementById("tree-container").innerHTML = data.tree
-      ? renderTreeNodeHtml(data.tree)
-      : "<p>Tree kosong.</p>";
-
-    const searchBox = document.getElementById("tree-search-results");
-    if (kw.trim()) {
-      searchBox.classList.remove("hidden");
-      searchBox.innerHTML = `<strong>Hasil Pencarian Rekursif (${data.search_results.length}):</strong> ${
-        data.search_results.map((r) => `${r.name} (${r.level})`).join(", ") || "Tidak ditemukan"
-      }`;
-    } else {
-      searchBox.classList.add("hidden");
-    }
-
-    const parentSel = document.getElementById("reg-parent");
-    if (parentSel) {
-      parentSel.innerHTML = data.preorder
-        .map((n) => `<option value="${n.id}">${"— ".repeat(n.depth)}${n.name} (${n.level})</option>`)
-        .join("");
-    }
-
-    document.getElementById("tree-preorder").innerHTML = data.preorder
-      .map(
-        (n) => `<div>${"· ".repeat(n.depth * 2)}<span class="text-slate-900 font-medium">${n.name}</span> (${n.subtree_burned_ha} ha)</div>`
-      )
-      .join("");
-  } catch (err) {
-    showToast(err.message, true);
-  }
+    if (!treeSeeded && data.tree) { flattenTree(data.tree).forEach((n) => { if (n.level === "Negara" || n.level === "Pulau") openNodes.add(n.id); }); treeSeeded = true; }
+    const hits = new Set((data.search_results || []).map((r) => r.id));
+    document.getElementById("tree-container").innerHTML = data.tree ? treeHTML(data.tree, data.tree.subtree_burned_ha, hits, Boolean(kw)) : '<div class="empty"><span>Pohon wilayah kosong.</span></div>';
+    const box = document.getElementById("tree-search-results");
+    if (kw) { box.hidden = false; box.innerHTML = `<span><b>${data.search_results.length} hasil</b> ${data.search_results.length ? "· " + esc(data.search_results.map((r) => r.name).join(", ")) : "· tidak ditemukan"}</span>`; } else box.hidden = true;
+    const ps = document.getElementById("reg-parent");
+    if (ps) { const prev = ps.value; ps.innerHTML = data.preorder.map((n) => `<option value="${n.id}">${"– ".repeat(n.depth)}${esc(n.name)}</option>`).join(""); if (prev) ps.value = prev; }
+    document.getElementById("tree-preorder").innerHTML = data.preorder.map((n, i) => `<div class="cell" style="padding-left:${11 + n.depth * 14}px;animation-delay:${i * 18}ms">${esc(n.name)} <span class="faint">(${n.subtree_burned_ha} ha)</span></div>`).join("");
+  } catch (err) { showToast(err.message, true); }
 }
-
 async function addRegion() {
+  const btn = document.getElementById("btn-addreg");
   try {
-    const payload = {
-      parent_id: document.getElementById("reg-parent").value,
-      name: document.getElementById("reg-name").value,
-      level: document.getElementById("reg-level").value,
-      status: document.getElementById("reg-status").value,
-      burned_area_ha: document.getElementById("reg-area").value,
-      hotspot_count: document.getElementById("reg-hotspots").value,
-    };
+    btnState(btn, "loading");
+    const payload = { parent_id: document.getElementById("reg-parent").value, name: document.getElementById("reg-name").value, level: document.getElementById("reg-level").value,
+      status: document.getElementById("reg-status").value, burned_area_ha: document.getElementById("reg-area").value, hotspot_count: document.getElementById("reg-hotspots").value };
     const res = await apiFetch("/api/regions", { method: "POST", body: JSON.stringify(payload) });
-    showToast(res.message);
-    document.getElementById("reg-name").value = "";
-    loadRegions();
-  } catch (err) {
-    showToast(err.message, true);
-  }
+    btnState(btn, "done"); showToast(res.message);
+    openNodes.add(Number(payload.parent_id));
+    document.getElementById("reg-name").value = ""; loadRegions();
+  } catch (err) { btnState(btn, null); showToast(err.message, true); }
+}
+async function deleteRegion(id, name) {
+  if (!confirm(`Hapus "${name}" beserta seluruh sub-wilayahnya?`)) return;
+  try { const res = await apiFetch(`/api/regions/${id}`, { method: "DELETE" }); showToast(res.message); loadRegions(); }
+  catch (err) { showToast(err.message, true); }
 }
 
-async function deleteRegion(id) {
-  try {
-    const res = await apiFetch(`/api/regions/${id}`, { method: "DELETE" });
-    showToast(res.message);
-    loadRegions();
-  } catch (err) {
-    showToast(err.message, true);
-  }
-}
-
-// -------------------- 5. LINKED LIST (PATROLS) --------------------
+/* ---------- 5. Patroli ---------- */
 async function loadPatrols() {
   try {
-    const kw = encodeURIComponent(document.getElementById("patrol-search")?.value || "");
+    const kw = encodeURIComponent(document.getElementById("patrol-search").value || "");
     const data = await apiFetch(`/api/patrols?q=${kw}`);
-    const canEdit = USER_ROLE === "admin" || USER_ROLE === "relawan";
-
-    document.getElementById("patrol-list").innerHTML = data.items.length
-      ? data.items
-          .map(
-            (p) => `
-          <div class="py-3 flex flex-wrap justify-between items-start gap-2 ${
-            p.is_current ? "bg-primary/5 -mx-3 px-3 rounded-lg border border-primary/20" : ""
-          }">
-            <div>
-              <div class="font-semibold text-slate-900">
-                ${p.is_current ? '<span class="text-primary font-mono-tabular">[AKTIF REPEAT] </span>' : ""}
-                ${p.unit_name}
-              </div>
-              <div class="text-slate-600 mt-0.5">Area: ${p.area_target} • Jadwal: <span class="font-mono-tabular">${p.schedule_time}</span></div>
-              <div class="text-slate-400 text-[11px] mt-0.5">Alat: ${p.equipment}</div>
-            </div>
-            <div class="flex items-center gap-2">
-              <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">${p.status}</span>
-              ${
-                canEdit
-                  ? `<button type="button" onclick="deletePatrol(${p.id})" class="px-2 py-0.5 rounded bg-red-50 border border-red-200 text-red-700">Hapus</button>`
-                  : ""
-              }
-            </div>
-          </div>`
-          )
-          .join("")
-      : `<p class="py-3 text-slate-500">Daftar patroli kosong.</p>`;
-  } catch (err) {
-    showToast(err.message, true);
-  }
+    document.getElementById("patrol-list").innerHTML = data.items.length ? data.items.map((p, i) => `
+      <article class="card patrol ${p.is_current ? "active" : ""} reveal" style="--i:${i}">
+        <div class="patrol-top"><h4>${esc(p.unit_name)}</h4>${p.is_current ? '<span class="now-badge"><span class="dot live"></span>Bertugas</span>' : `<span class="badge ok">${esc(p.status)}</span>`}</div>
+        <dl>
+          <div><dt><svg class="ic"><use href="#i-pin"/></svg></dt><dd>${esc(p.area_target)}</dd></div>
+          <div><dt><svg class="ic"><use href="#i-clock"/></svg></dt><dd class="mono" style="font-size:12.5px">${esc(p.schedule_time)}</dd></div>
+          <div><dt><svg class="ic"><use href="#i-user"/></svg></dt><dd>${esc(p.personnel_count)} personel</dd></div>
+          <div><dt><svg class="ic"><use href="#i-shield"/></svg></dt><dd>${esc(p.equipment)}</dd></div>
+        </dl>
+        ${CAN_EDIT ? `<div><button type="button" class="btn btn-danger sm" onclick="deletePatrol(${Number(p.id)})"><span class="btn-label"><svg class="ic sm"><use href="#i-trash"/></svg>Hapus</span></button></div>` : ""}
+      </article>`).join("")
+      : '<div class="empty" style="grid-column:1/-1"><svg class="ic"><use href="#i-shield"/></svg><b>Belum ada jadwal</b><span>Tambahkan unit patroli pertama.</span></div>';
+  } catch (err) { showToast(err.message, true); }
 }
-
 async function addPatrol() {
+  const btn = document.getElementById("btn-addpat");
   try {
-    const payload = {
-      unit_name: document.getElementById("pat-unit").value,
-      area_target: document.getElementById("pat-area").value,
-      schedule_time: document.getElementById("pat-time").value,
-      equipment: document.getElementById("pat-equip").value,
-      position: document.getElementById("pat-pos").value,
-    };
+    btnState(btn, "loading");
+    const payload = { unit_name: document.getElementById("pat-unit").value, area_target: document.getElementById("pat-area").value, schedule_time: document.getElementById("pat-time").value,
+      equipment: document.getElementById("pat-equip").value, position: document.getElementById("pat-pos").value };
     const res = await apiFetch("/api/patrols", { method: "POST", body: JSON.stringify(payload) });
-    showToast(res.message);
-    document.getElementById("pat-unit").value = "";
-    document.getElementById("pat-area").value = "";
-    loadPatrols();
-  } catch (err) {
-    showToast(err.message, true);
-  }
+    btnState(btn, "done"); showToast(res.message);
+    document.getElementById("pat-unit").value = ""; document.getElementById("pat-area").value = ""; loadPatrols();
+  } catch (err) { btnState(btn, null); showToast(err.message, true); }
 }
-
 async function nextPatrolRepeat() {
-  try {
-    const res = await apiFetch("/api/patrols/next", { method: "POST" });
-    showToast(res.message);
-    loadPatrols();
-  } catch (err) {
-    showToast(err.message, true);
-  }
+  const btn = document.getElementById("btn-next");
+  try { btnState(btn, "loading"); const res = await apiFetch("/api/patrols/next", { method: "POST" }); btnState(btn, "done"); showToast(res.message, "info"); loadPatrols(); }
+  catch (err) { btnState(btn, null); showToast(err.message, true); }
 }
-
 async function deletePatrol(id) {
-  try {
-    const res = await apiFetch(`/api/patrols/${id}`, { method: "DELETE" });
-    showToast(res.message);
-    loadPatrols();
-  } catch (err) {
-    showToast(err.message, true);
-  }
+  try { const res = await apiFetch(`/api/patrols/${id}`, { method: "DELETE" }); showToast(res.message); loadPatrols(); }
+  catch (err) { showToast(err.message, true); }
 }
 
-// -------------------- 6. LAB STRUKTUR DATA --------------------
+/* ---------- 6. Lab struktur data ---------- */
+const cell = (t, cur) => `<div class="cell ${cur ? "cur" : ""}">${t}</div>`;
 async function loadLabState() {
   try {
-    const data = await apiFetch("/api/lab/state");
-    document.getElementById("lab-stack-view").innerHTML =
-      data.stack.map((x, i) => `<div class="p-1.5 rounded bg-slate-50 border border-slate-200">${i === 0 ? "TOP → " : ""}${x.label}</div>`).join("") || "Kosong";
-    document.getElementById("lab-queue-view").innerHTML =
-      data.queue.map((x, i) => `<div class="p-1.5 rounded bg-slate-50 border border-slate-200">${i === 0 ? "FRONT → " : ""}${x.label}</div>`).join("") || "Kosong";
-    document.getElementById("lab-ll-view").innerHTML =
-      data.linked_list.map((x) => `<div class="p-1.5 rounded bg-slate-50 border ${x.is_current ? "border-primary bg-primary/5" : "border-slate-200"}">[#${x.id}] ${x.label} ${x.is_current ? "← CUR" : ""}</div>`).join("") || "Kosong";
-    document.getElementById("lab-tree-view").innerHTML = `
-      <div>Total Luas Rekursif: <strong class="text-slate-900">${data.tree_total_area} ha</strong></div>
-      <div>Preorder: ${data.tree_preorder.map((n) => n.name).join(" → ")}</div>
-    `;
-    document.getElementById("lab-graph-view").innerHTML = `
-      <div>Simpul: ${data.graph.nodes.map((n) => `${n.id} (${n.name})`).join(", ")}</div>
-      <div>Sisi: ${data.graph.edges.map((e) => `${e.src}↔${e.dst} (${e.distance_km}km)`).join(", ")}</div>
-    `;
-  } catch (err) {
-    showToast(err.message, true);
-  }
+    const d = await apiFetch("/api/lab/state");
+    document.getElementById("lab-stack-view").innerHTML = d.stack.map((x, i) => cell((i === 0 ? "TOP → " : "") + esc(x.label))).join("") || cell("Kosong");
+    document.getElementById("lab-queue-view").innerHTML = d.queue.map((x, i) => cell((i === 0 ? "FRONT → " : "") + esc(x.label))).join("") || cell("Kosong");
+    document.getElementById("lab-ll-view").innerHTML = d.linked_list.map((x) => cell(`[#${esc(x.id)}] ${esc(x.label)} ${x.is_current ? "← CUR" : ""}`, x.is_current)).join("") || cell("Kosong");
+    document.getElementById("lab-tree-view").innerHTML = cell(`Total luas rekursif: <b>${esc(d.tree_total_area)} ha</b>`) + cell(`Preorder: ${esc(d.tree_preorder.map((n) => n.name).join(" → "))}`);
+    document.getElementById("lab-graph-view").innerHTML = cell(`Simpul: ${esc(d.graph.nodes.map((n) => `${n.id} (${n.name})`).join(", "))}`) + cell(`Sisi: ${esc(d.graph.edges.map((e) => `${e.src}↔${e.dst} (${e.distance_km}km)`).join(", "))}`);
+  } catch (err) { showToast(err.message, true); }
 }
-
 async function labAction(structure, op, inputId = null) {
   try {
     const value = inputId ? document.getElementById(inputId).value : "";
-    const res = await apiFetch("/api/lab/action", {
-      method: "POST",
-      body: JSON.stringify({ structure, op, value }),
-    });
+    const res = await apiFetch("/api/lab/action", { method: "POST", body: JSON.stringify({ structure, op, value }) });
     document.getElementById("lab-output").textContent = res.result;
     if (inputId) document.getElementById(inputId).value = "";
     loadLabState();
-  } catch (err) {
-    showToast(err.message, true);
-  }
+  } catch (err) { showToast(err.message, true); }
 }
-
 async function labGraphOp(op) {
-  try {
-    const res = await apiFetch("/api/lab/action", {
-      method: "POST",
-      body: JSON.stringify({ structure: "graph", op, start: "A", end: "C" }),
-    });
-    document.getElementById("lab-output").textContent = res.result;
-  } catch (err) {
-    showToast(err.message, true);
-  }
+  try { const res = await apiFetch("/api/lab/action", { method: "POST", body: JSON.stringify({ structure: "graph", op, start: "A", end: "C" }) }); document.getElementById("lab-output").textContent = res.result; }
+  catch (err) { showToast(err.message, true); }
 }
-
 async function resetLab() {
-  try {
-    const res = await apiFetch("/api/lab/reset", { method: "POST" });
-    document.getElementById("lab-output").textContent = res.message;
-    loadLabState();
-  } catch (err) {
-    showToast(err.message, true);
-  }
+  try { const res = await apiFetch("/api/lab/reset", { method: "POST" }); document.getElementById("lab-output").textContent = res.message; loadLabState(); }
+  catch (err) { showToast(err.message, true); }
 }
 
-// Initial load
-applyPresentationMode(localStorage.getItem("karhutla_pres_mode") === "1");
-loadOverview();
+/* ---------- Mulai ---------- */
+(function init() {
+  const h = new Date().getHours(), first = String(USER_NAME).split(/[\s(]/)[0];
+  const hello = h < 11 ? "Selamat pagi" : h < 15 ? "Selamat siang" : h < 18 ? "Selamat sore" : "Selamat malam";
+  document.getElementById("greet").textContent = `${hello}, ${first}`;
+  document.getElementById("today-line").textContent = new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + " · kondisi karhutla di seluruh Indonesia";
+  let pres = false; try { pres = localStorage.getItem("karhutla_pres_mode") === "1"; } catch (e) {}
+  applyPresentationMode(pres);
+  switchTab((location.hash || "").replace("#", "") || "overview");
+  window.addEventListener("resize", movePill);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(movePill);
+  window.addEventListener("hashchange", () => { const t = location.hash.replace("#", ""); if (t && t !== currentTab) switchTab(t); });
+})();
