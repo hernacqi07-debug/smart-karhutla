@@ -3,5 +3,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 karhutla.db
+.env
 *.log
 .DS_Store
+apakah/
