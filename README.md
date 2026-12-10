@@ -52,8 +52,8 @@ Seluruh struktur data diimplementasikan secara manual di folder [`structures/`](
 ### Langkah Instalasi & Menjalankan
 ```powershell
 # 1. Clone repository
-git clone https://github.com/hernacqi07-debug/smart-karhutla-kalimantan.git
-cd smart-karhutla-kalimantan
+git clone https://github.com/hernacqi07-debug/smart-karhutla.git
+cd smart-karhutla
 
 # 2. (Opsional) Buat .env dari contoh berikut
 copy .env.example .env
@@ -69,48 +69,46 @@ python app.py
 ```
 Buka browser dan kunjungi **`http://127.0.0.1:5000`**.
 
-### Pengaturan Database
-- **SQLite** (default): langsung pakai `karhutla.db` di folder root.
-- **Supabase/PostgreSQL**: set `DATABASE_URL` di `.env` (format: `postgresql://user:password@host:port/dbname` atau `postgres://...`).  
-  Lihat contoh di [`.env.example`](.env.example).
+### Pengaturan Database & Supabase Auth
+- **SQLite** (default lokal): langsung pakai `karhutla.db` di folder root.
+- **Supabase/PostgreSQL + Supabase Auth**: set `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, dan `KARHUTLA_SECRET_KEY` di `.env` (atau Environment Variables Vercel). Lihat contoh di [`.env.example`](.env.example).
 
-### Akun Demo Multi-User
-Tersedia tombol pengisian otomatis di halaman login:
-- **Admin BPBD**: `admin` / `admin123` (memiliki sakelar **Mode Presentasi** di sidebar untuk menampilkan label Struktur Data, SDGs, dan **Lab Struktur Data**)
-- **Relawan Lapangan**: `relawan` / `relawan123`
-- **Warga Pelapor**: `warga` / `warga123`
+### Autentikasi Multi-User
+- Daftar akun baru melalui tab **Daftar** pada halaman `/login` menggunakan **Email**, **Kata sandi**, dan pilihan peran (**Warga / Pelapor**, **Relawan Lapangan**, atau **Admin / Petugas BPBD**).
+- Akun dengan peran **Admin** memiliki sakelar **Mode Presentasi** di sidebar untuk menampilkan label Struktur Data, SDGs, dan **Lab Struktur Data**.
 
 ---
 
 ## 5. Bukti Pengujian
 
 ### Pengujian Otomatis (`pytest`)
-Pengujian otomatis (`pytest`) mencakup **14 test** (6 struktur data + 8 integrasi + nationwide):
+Pengujian otomatis (`pytest`) mencakup **15 test** (6 struktur data + integrasi multi-user, revisi fitur, & nationwide):
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 Hasil pengujian (terbaru):
 ```text
-tests/test_structures.py::test_stack_lifo_operations PASSED           [ 14%]
-tests/test_structures.py::test_queue_fifo_operations PASSED           [ 21%]
-tests/test_structures.py::test_linked_list_dynamic_and_repeat PASSED  [ 29%]
-tests/test_structures.py::test_tree_and_recursive_aggregation PASSED  [ 43%]
-tests/test_structures.py::test_graph_dijkstra_bfs_dfs PASSED           [ 50%]
-tests/test_structures.py::test_flask_multiuser_and_queue_undo_flow PASSED [ 57%]
-tests/test_nationwide.py::test_ada_38_provinsi PASSED              [ 64%]
-tests/test_nationwide.py::test_provinsi_terdekat PASSED           [ 71%]
-tests/test_nationwide.py::test_batas_indonesia PASSED                [ 78%]
-tests/test_nationwide.py::test_laporan_dengan_pin_menyimpan_koordinat_dan_provinsi PASSED [ 86%]
-tests/test_nationwide.py::test_pin_di_luar_indonesia_ditolak PASSED    [ 93%]
-tests/test_nationwide.py::test_meta_berisi_provinsi PASSED          [ 100%]
-tests/test_nationwide.py::test_migrasi_idempoten_dan_akar_indonesia PASSED [ 100%]
-tests/test_nationwide.py::test_rute_nasional_terhubung PASSED      [ 100%]
+tests/test_nationwide.py::test_ada_38_provinsi PASSED                    [  6%]
+tests/test_nationwide.py::test_provinsi_terdekat PASSED                  [ 13%]
+tests/test_nationwide.py::test_batas_indonesia PASSED                    [ 20%]
+tests/test_nationwide.py::test_laporan_dengan_pin_menyimpan_koordinat_dan_provinsi PASSED [ 26%]
+tests/test_nationwide.py::test_pin_di_luar_indonesia_ditolak PASSED      [ 33%]
+tests/test_nationwide.py::test_meta_berisi_provinsi PASSED               [ 40%]
+tests/test_nationwide.py::test_migrasi_idempoten_dan_akar_indonesia PASSED [ 46%]
+tests/test_nationwide.py::test_rute_nasional_terhubung PASSED            [ 53%]
+tests/test_structures.py::test_stack_lifo_operations PASSED              [ 60%]
+tests/test_structures.py::test_queue_fifo_operations PASSED              [ 66%]
+tests/test_structures.py::test_linked_list_dynamic_and_repeat PASSED     [ 73%]
+tests/test_structures.py::test_tree_and_recursive_aggregation PASSED     [ 80%]
+tests/test_structures.py::test_graph_dijkstra_bfs_dfs PASSED             [ 86%]
+tests/test_structures.py::test_flask_multiuser_and_queue_undo_flow PASSED [ 93%]
+tests/test_structures.py::test_revisions_verify_by_id_patrol_and_autodetect_route PASSED [100%]
 
-============================== 14 passed in ~2s ==============================
+============================= 15 passed in ~5s ==============================
 ```
 
 ### Pengujian Interaktif di Browser
-1. Login sebagai **Admin BPBD** (`admin` / `admin123`).
+1. Daftar dan login menggunakan akun peran **Admin / Petugas BPBD**.
 2. Aktifkan sakelar **Mode Presentasi** di sidebar kiri bawah.
 3. Buka menu **Lab Struktur Data** untuk menguji langsung operasi `Push/Pop/Peek`, `Enqueue/Dequeue`, `Insert First/Last/Next Repeat/Delete`, `Tree Search/Preorder/Level-Order`, serta `Dijkstra/BFS/DFS Rekursif`.
 

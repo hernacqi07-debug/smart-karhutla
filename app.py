@@ -6,6 +6,7 @@ from functools import wraps
 import json
 import os
 import re
+import secrets
 from typing import Any, Callable
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 
@@ -212,7 +213,12 @@ class KarhutlaEngine:
 def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     """Create and configure the Flask application."""
     app = Flask(__name__, static_folder="public/static", static_url_path="/static")
-    app.secret_key = os.environ.get("KARHUTLA_SECRET_KEY", "smart-karhutla-dev-key")
+    secret = os.environ.get("KARHUTLA_SECRET_KEY", "").strip()
+    if not secret:
+        if os.environ.get("VERCEL"):
+            raise RuntimeError("KARHUTLA_SECRET_KEY wajib diset di environment Vercel.")
+        secret = secrets.token_hex(32)
+    app.secret_key = secret
 
     init_db(db_path)
     engine = KarhutlaEngine(db_path)
