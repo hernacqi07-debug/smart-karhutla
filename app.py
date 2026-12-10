@@ -156,7 +156,7 @@ class KarhutlaEngine:
 
 def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     """Create and configure the Flask application."""
-    app = Flask(__name__)
+    app = Flask(__name__, static_folder="public/static", static_url_path="/static")
     app.secret_key = os.environ.get("KARHUTLA_SECRET_KEY", "smart-karhutla-dev-key")
 
     init_db(db_path)
@@ -738,6 +738,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     return app
 
 
+app = create_app()
+
 if __name__ == "__main__":
-    application = create_app()
-    application.run(debug=True, port=5000)
+    app.run(debug=True, port=5000)
