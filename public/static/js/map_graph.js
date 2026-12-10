@@ -148,7 +148,7 @@ async function loadMap() {
 }
 
 function populateRouteSelects() {
-  const defs = [["route-posko", "posko"], ["route-water", "water"], ["route-hotspot", "hotspot"], ["route-evacuation", "evacuation"]];
+  const defs = [["route-posko", "posko"], ["route-hotspot", "hotspot"]];
   defs.forEach(([id, type]) => {
     const sel = document.getElementById(id); if (!sel) return;
     const prev = sel.value;
@@ -380,8 +380,9 @@ function focusReportOnMap(id) {
 }
 function useNodeForRoute(id) {
   const n = nodeById(id); if (!n) return;
-  const sel = { posko: "route-posko", water: "route-water", hotspot: "route-hotspot", evacuation: "route-evacuation" }[n.node_type];
-  const el = document.getElementById(sel); if (el) el.value = id;
+  const sel = { posko: "route-posko", hotspot: "route-hotspot" }[n.node_type];
+  const el = sel ? document.getElementById(sel) : null;
+  if (el) { el.value = id; findRoute(true); }
   routeUserOpened = true; setSelected(null); showCard("route");
   showToast(`${nodeTypeLabel(n.node_type)} dipilih: ${n.name}`, "info");
 }
@@ -393,8 +394,13 @@ async function findRoute(silent) {
   const btn = document.getElementById("btn-route");
   try {
     if (!silent) btnState(btn, "loading");
-    const wp = ["route-posko", "route-water", "route-hotspot", "route-evacuation"].map((i) => document.getElementById(i).value).filter(Boolean).join(",");
-    const res = await apiFetch(`/api/graph/route?waypoints=${encodeURIComponent(wp)}`);
+    const startId = document.getElementById("route-posko")?.value || "";
+    const hotspotId = document.getElementById("route-hotspot")?.value || "";
+    const res = await apiFetch(`/api/graph/route?start=${encodeURIComponent(startId)}&hotspot=${encodeURIComponent(hotspotId)}`);
+    const waterEl = document.getElementById("route-water-auto");
+    const evacEl = document.getElementById("route-evacuation-auto");
+    if (waterEl) waterEl.textContent = res.auto_detected?.water?.name || "Tidak terjangkau";
+    if (evacEl) evacEl.textContent = res.auto_detected?.evacuation?.name || "Tidak terjangkau";
     const d = res.dijkstra, out = document.getElementById("route-result");
     if (d.found) {
       highlightedPath = d.path;

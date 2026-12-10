@@ -67,8 +67,8 @@
             <p class="sub">Masuk untuk membuka pusat pemantauan.</p>
           </div>
           <div class="field">
-            <label for="login-username">Username</label>
-            <input id="login-username" name="username" class="input" type="text" required autocomplete="username" autocapitalize="none" placeholder="mis. warga" />
+            <label for="login-email">Email</label>
+            <input id="login-email" name="email" class="input" type="email" required autocomplete="email" autocapitalize="none" placeholder="nama@email.com" />
           </div>
           <div class="field">
             <label for="login-password">Kata sandi</label>
@@ -81,35 +81,16 @@
             <span class="btn-label">Masuk</span>
             <span class="btn-state"><span class="spinner st-spin"></span></span>
           </button>
-
-          <div class="divider">atau coba cepat</div>
-          <div class="demo-list">
-            <button type="button" class="demo-btn" onclick="fillDemo(this,'admin','admin123')">
-              <span class="sp-ic"><svg class="ic sm"><use href="#i-shield"/></svg></span>
-              <span><b>Admin BPBD</b><small>Verifikasi, jalur, wilayah</small></span>
-              <svg class="ic chev"><use href="#i-chev-r"/></svg>
-            </button>
-            <button type="button" class="demo-btn" onclick="fillDemo(this,'relawan','relawan123')">
-              <span class="sp-ic"><svg class="ic sm"><use href="#i-route"/></svg></span>
-              <span><b>Relawan Lapangan</b><small>Patroli dan status jalur</small></span>
-              <svg class="ic chev"><use href="#i-chev-r"/></svg>
-            </button>
-            <button type="button" class="demo-btn" onclick="fillDemo(this,'warga','warga123')">
-              <span class="sp-ic"><svg class="ic sm"><use href="#i-flag"/></svg></span>
-              <span><b>Warga Pelapor</b><small>Laporkan titik api di peta</small></span>
-              <svg class="ic chev"><use href="#i-chev-r"/></svg>
-            </button>
-          </div>
         </form>
 
         <form id="form-register" method="POST" action="/register" class="stack" style="gap:14px" hidden>
           <div>
             <h2>Buat akun</h2>
-            <p class="sub">Gratis dan hanya butuh satu menit.</p>
+            <p class="sub">Daftar menggunakan email untuk mengakses pemantauan.</p>
           </div>
           <div class="field"><label for="reg-name">Nama lengkap</label><input id="reg-name" name="full_name" class="input" required placeholder="Nama Anda" /></div>
-          <div class="field"><label for="reg-user">Username</label><input id="reg-user" name="username" class="input" required autocapitalize="none" placeholder="Minimal 3 karakter" /></div>
-          <div class="field"><label for="reg-pass">Kata sandi</label><input id="reg-pass" name="password" type="password" class="input" required placeholder="Minimal 4 karakter" /></div>
+          <div class="field"><label for="reg-email">Email</label><input id="reg-email" name="email" class="input" type="email" required autocomplete="email" autocapitalize="none" placeholder="nama@email.com" /></div>
+          <div class="field"><label for="reg-pass">Kata sandi</label><input id="reg-pass" name="password" type="password" class="input" required placeholder="Minimal 6 karakter" /></div>
           <div class="field">
             <label for="reg-role">Peran</label>
             <select id="reg-role" name="role" class="select">
@@ -136,14 +117,6 @@
       Seg.select(document.getElementById("auth-seg"), tab);
       var f = document.getElementById(isLogin ? "form-login" : "form-register");
       f.style.animation = "none"; void f.offsetWidth; f.style.animation = "rise .5s var(--ease-out) both";
-    }
-    function fillDemo(btn, user, pass) {
-      switchAuth("login");
-      var u = document.getElementById("login-username"), p = document.getElementById("login-password");
-      u.value = user; p.value = pass;
-      document.querySelectorAll(".demo-btn").forEach(function (b) { b.classList.remove("picked"); });
-      btn.classList.add("picked");
-      p.focus({ preventScroll: true });
     }
     function togglePw() {
       var i = document.getElementById("login-password"), ic = document.querySelector("#pw-ic use");

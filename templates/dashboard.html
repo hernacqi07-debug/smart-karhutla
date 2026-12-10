@@ -203,16 +203,16 @@
               <div class="float-card glass show" id="card-route" data-sheet="peek">
                 <div class="grabber" aria-hidden="true"></div>
                 <div class="fc-head">
-                  <div><h3>Jalur evakuasi</h3><p>Empat tahap, dari posko sampai lokasi aman.</p></div>
+                  <div><h3>Jalur evakuasi</h3><p>Pilih posko &amp; titik api; sumber air dan evakuasi terdeteksi otomatis.</p></div>
                   <span class="pres-only pres-tag" hidden>Dijkstra</span>
                 </div>
                 <div class="fc-body scroll">
                   <button type="button" class="btn btn-fire block" onclick="startReport()"><span class="btn-label"><svg class="ic"><use href="#i-pin"/></svg>Laporkan titik api</span></button>
                   <div class="route-stage">
-                    <div class="rs-row"><div class="rs-mark" style="--c:#3b3833"><i><svg class="ic"><use href="#i-home"/></svg></i></div><div class="rs-field field"><label for="route-posko">Posko asal</label><select id="route-posko" class="select"></select></div></div>
-                    <div class="rs-row"><div class="rs-mark" style="--c:var(--water)"><i><svg class="ic"><use href="#i-drop"/></svg></i></div><div class="rs-field field"><label for="route-water">Sumber air</label><select id="route-water" class="select"></select></div></div>
-                    <div class="rs-row"><div class="rs-mark" style="--c:var(--ember)"><i><svg class="ic"><use href="#i-flame"/></svg></i></div><div class="rs-field field"><label for="route-hotspot">Titik api</label><select id="route-hotspot" class="select"></select></div></div>
-                    <div class="rs-row"><div class="rs-mark" style="--c:#3a8a5d"><i><svg class="ic"><use href="#i-cross"/></svg></i></div><div class="rs-field field"><label for="route-evacuation">Lokasi evakuasi</label><select id="route-evacuation" class="select"></select></div></div>
+                    <div class="rs-row"><div class="rs-mark" style="--c:#3b3833"><i><svg class="ic"><use href="#i-home"/></svg></i></div><div class="rs-field field"><label for="route-posko">Posko asal</label><select id="route-posko" class="select" onchange="findRoute(true)"></select></div></div>
+                    <div class="rs-row"><div class="rs-mark" style="--c:var(--water)"><i><svg class="ic"><use href="#i-drop"/></svg></i></div><div class="rs-field field"><label>Sumber air (otomatis terdekat)</label><div id="route-water-auto" class="input sm" style="display:flex;align-items:center;opacity:0.85">Menunggu pencarian rute...</div></div></div>
+                    <div class="rs-row"><div class="rs-mark" style="--c:var(--ember)"><i><svg class="ic"><use href="#i-flame"/></svg></i></div><div class="rs-field field"><label for="route-hotspot">Titik api</label><select id="route-hotspot" class="select" onchange="findRoute(true)"></select></div></div>
+                    <div class="rs-row"><div class="rs-mark" style="--c:#3a8a5d"><i><svg class="ic"><use href="#i-cross"/></svg></i></div><div class="rs-field field"><label>Lokasi evakuasi (otomatis terdekat)</label><div id="route-evacuation-auto" class="input sm" style="display:flex;align-items:center;opacity:0.85">Menunggu pencarian rute...</div></div></div>
                   </div>
                   <button type="button" class="btn btn-primary block" id="btn-route" onclick="findRoute()">
                     <span class="btn-label"><svg class="ic"><use href="#i-route"/></svg>Cari jalur tercepat</span>
@@ -312,13 +312,18 @@
               <div id="tree-container"></div>
             </div>
             <div class="span-4 stack">
+              <div class="card card-pad stack" style="gap:10px">
+                <div class="card-title">Laporkan titik api baru</div>
+                <p class="muted" style="font-size:13px;margin:0">Penambahan titik api dilakukan langsung melalui pin lokasi pada halaman Peta.</p>
+                <button type="button" class="btn btn-fire block" onclick="goToMapReport()"><span class="btn-label"><svg class="ic sm"><use href="#i-pin"/></svg>Tambah titik api di Peta</span></button>
+              </div>
               {% if can_edit %}
               <div class="card card-pad stack" style="gap:12px">
-                <div class="card-title">Tambah wilayah atau titik api</div>
+                <div class="card-title">Tambah wilayah administratif</div>
                 <div class="field"><label for="reg-parent">Induk</label><select id="reg-parent" class="select"></select></div>
                 <div class="field"><label for="reg-name">Nama</label><input id="reg-name" class="input" placeholder="mis. Kec. Tebing Tinggi" /></div>
                 <div class="form-grid">
-                  <div class="field"><label for="reg-level">Tingkat</label><select id="reg-level" class="select"><option>Provinsi</option><option>Kab/Kota</option><option>Kecamatan</option><option selected>Titik Api</option></select></div>
+                  <div class="field"><label for="reg-level">Tingkat</label><select id="reg-level" class="select"><option>Provinsi</option><option>Kab/Kota</option><option selected>Kecamatan</option></select></div>
                   <div class="field"><label for="reg-status">Status</label><select id="reg-status" class="select"><option>Waspada</option><option>Tinggi</option><option>Kritis</option></select></div>
                   <div class="field"><label for="reg-area">Luas (ha)</label><input id="reg-area" class="input" type="number" step="0.1" value="5.0" /></div>
                   <div class="field"><label for="reg-hotspots">Titik api</label><input id="reg-hotspots" class="input" type="number" value="1" /></div>
@@ -342,14 +347,17 @@
           <div class="page-head row">
             <div>
               <h1>Jadwal patroli</h1>
-              <p>Unit patroli bergilir di kawasan rawan gambut. Satu unit bertugas pada satu waktu.</p>
+              <p>Status bertugas otomatis real-time sesuai jam WIB, dikelompokkan per provinsi.</p>
             </div>
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+              <span class="badge line mono" id="patrol-clock">--:-- WIB</span>
               <span class="pres-only pres-tag" hidden>Linked List · repeat</span>
+              {% if can_edit %}
               <button type="button" class="btn btn-primary" id="btn-next" onclick="nextPatrolRepeat()">
                 <span class="btn-label">Giliran berikutnya<svg class="ic sm"><use href="#i-next"/></svg></span>
                 <span class="btn-state"><span class="spinner st-spin"></span><span class="st-done"><svg class="ic"><use href="#i-check"/></svg></span></span>
               </button>
+              {% endif %}
             </div>
           </div>
           <div class="grid cols-12" style="align-items:start">

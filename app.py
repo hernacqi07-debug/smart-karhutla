@@ -1,9 +1,11 @@
 """Flask web application for Smart Karhutla Indonesia."""
 
 from __future__ import annotations
+from datetime import datetime, date, timedelta, timezone
 from functools import wraps
 import json
 import os
+import re
 from typing import Any, Callable
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 
@@ -18,6 +20,59 @@ from structures import (
     RegionTree,
     ReportQueue,
 )
+
+
+def _serialize_row(row: Any) -> dict[str, Any]:
+    """Convert a database row to a dict with ISO-formatted datetime values."""
+    data = dict(row)
+    for key, val in data.items():
+        if isinstance(val, (datetime, date)):
+            data[key] = val.isoformat()
+    return data
+
+
+_PATROL_PROVINCE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("kalteng", "kalimantan tengah", "sebangau", "jabiren", "palangka", "kapuas", "pulang pisau", "manggala agni"), "Kalimantan Tengah"),
+    (("kalbar", "kalimantan barat", "rasau", "kubu raya", "ketapang", "pontianak"), "Kalimantan Barat"),
+    (("kalsel", "kalimantan selatan", "syamsudin noor", "banjarbaru", "banjarmasin"), "Kalimantan Selatan"),
+    (("kaltim", "kalimantan timur", "kutai", "samarinda", "balikpapan"), "Kalimantan Timur"),
+    (("riau", "rokan", "bengkalis", "pekanbaru", "siak", "kampar"), "Riau"),
+    (("sumsel", "sumatera selatan", "ogan", "palembang", "musi"), "Sumatera Selatan"),
+    (("jambi", "tanjung jabung", "muaro jambi"), "Jambi"),
+)
+
+
+def _infer_patrol_province(patrol: dict[str, Any]) -> str:
+    """Infer province name from patrol fields for provincial grouping."""
+    explicit = (patrol.get("province") or "").strip()
+    if explicit:
+        return explicit
+    haystack = f"{patrol.get('unit_name', '')} {patrol.get('area_target', '')}".lower()
+    for prov in PROVINCE_NAMES:
+        if prov.lower() in haystack:
+            return prov
+    for keywords, prov in _PATROL_PROVINCE_HINTS:
+        if any(kw in haystack for kw in keywords):
+            return prov
+    return "Lainnya"
+
+
+def _is_schedule_active_wib(schedule_time: str, now_wib: datetime | None = None) -> bool:
+    """Return True if current WIB (UTC+7) time falls within 'HH:MM - HH:MM' schedule."""
+    match = re.search(r"(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})", schedule_time or "")
+    if not match:
+        return False
+    sh, sm, eh, em = (int(match.group(i)) for i in range(1, 5))
+    start_min = sh * 60 + sm
+    end_min = eh * 60 + em
+    if end_min == 0 and start_min > 0:
+        end_min = 24 * 60
+    if now_wib is None:
+        now_wib = datetime.now(timezone(timedelta(hours=7)))
+    cur_min = now_wib.hour * 60 + now_wib.minute
+    if start_min <= end_min:
+        return start_min <= cur_min < end_min
+    return cur_min >= start_min or cur_min < end_min
 
 
 class KarhutlaEngine:
@@ -47,19 +102,19 @@ class KarhutlaEngine:
             # 1. Queue: queued reports ordered FIFO by id
             self.report_queue.clear()
             for row in conn.execute("SELECT * FROM reports WHERE status = 'queued' ORDER BY id ASC"):
-                self.report_queue.enqueue(dict(row))
+                self.report_queue.enqueue(_serialize_row(row))
 
             # 2. Stack: activity logs ordered oldest->newest so newest sits on top
             self.activity_stack.clear()
             for row in conn.execute("SELECT * FROM activity_logs ORDER BY id ASC"):
-                item = dict(row)
+                item = _serialize_row(row)
                 item["undo_payload"] = json.loads(item["undo_payload"])
                 self.activity_stack.push(item)
 
             # 3. Linked List: patrol units
             self.patrol_list.clear()
             for row in conn.execute("SELECT * FROM patrols ORDER BY id ASC"):
-                self.patrol_list.insert_last(dict(row))
+                self.patrol_list.insert_last(_serialize_row(row))
 
             # 4. Tree: hierarchical regions
             self.region_tree.clear()
@@ -107,11 +162,11 @@ class KarhutlaEngine:
         try:
             cur = conn.execute(
                 "INSERT INTO activity_logs (actor, action_type, summary, undo_payload) VALUES (?, ?, ?, ?)",
-                (actor, action_type, summary, json.dumps(undo_payload)),
+                (actor, action_type, summary, json.dumps(undo_payload, default=str)),
             )
             conn.commit()
             row = conn.execute("SELECT * FROM activity_logs WHERE id = ?", (cur.lastrowid,)).fetchone()
-            item = dict(row)
+            item = _serialize_row(row)
             item["undo_payload"] = undo_payload
             self.activity_stack.push(item)
             return item
@@ -200,22 +255,22 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     @app.route("/login", methods=["GET", "POST"])
     def login() -> Any:
         if request.method == "POST":
-            username = request.form.get("username", "")
+            identifier = request.form.get("email") or request.form.get("username") or ""
             password = request.form.get("password", "")
-            user = authenticate_user(username, password, db_path)
+            user = authenticate_user(identifier, password, db_path)
             if user:
                 session["user"] = user
                 return redirect(url_for("dashboard"))
-            return render_template("login.html", error="Username atau password salah.")
+            return render_template("login.html", error="Email atau kata sandi salah.")
         return render_template("login.html")
 
     @app.route("/register", methods=["POST"])
     def register() -> Any:
-        username = request.form.get("username", "")
+        identifier = request.form.get("email") or request.form.get("username") or ""
         password = request.form.get("password", "")
-        full_name = request.form.get("full_name", "") or username
+        full_name = request.form.get("full_name", "") or identifier
         role = request.form.get("role", "warga")
-        ok, msg = create_user(username, password, full_name, role, db_path)
+        ok, msg = create_user(identifier, password, full_name, role, db_path)
         if ok:
             return render_template("login.html", success=f"{msg} Silakan login.")
         return render_template("login.html", error=msg)
@@ -319,7 +374,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
                 (user["full_name"], user["role"], location_name, province, severity, description, lat, lng),
             )
             conn.commit()
-            report = dict(conn.execute("SELECT * FROM reports WHERE id = ?", (cur.lastrowid,)).fetchone())
+            report = _serialize_row(conn.execute("SELECT * FROM reports WHERE id = ?", (cur.lastrowid,)).fetchone())
         finally:
             conn.close()
 
@@ -338,14 +393,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
             }
         ), 201
 
-    @app.route("/api/reports/process", methods=["POST"])
-    @login_required
-    @role_required("admin", "relawan")
-    def api_process_next_report() -> Any:
-        report = engine.report_queue.dequeue()
-        if report is None:
-            return jsonify({"error": "Antrean laporan (Queue) kosong."}), 404
-
+    def _complete_report_verification(report: dict[str, Any], user: dict[str, Any], summary_prefix: str) -> dict[str, Any]:
         conn = get_connection(db_path)
         try:
             conn.execute("UPDATE reports SET status = 'verified' WHERE id = ?", (report["id"],))
@@ -354,14 +402,33 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
             conn.close()
 
         report["status"] = "verified"
-        user = session["user"]
         engine.push_activity(
             user["username"],
             "DEQUEUE_VERIFY",
-            f"Verifikasi antrean terdepan #{report['id']}: {report['location_name']}",
+            f"{summary_prefix} #{report['id']}: {report['location_name']}",
             {"type": "requeue_report", "report": {**report, "status": "queued"}},
         )
+        return report
+
+    @app.route("/api/reports/process", methods=["POST"])
+    @login_required
+    @role_required("admin", "relawan")
+    def api_process_next_report() -> Any:
+        report = engine.report_queue.dequeue()
+        if report is None:
+            return jsonify({"error": "Antrean laporan (Queue) kosong."}), 404
+        _complete_report_verification(report, session["user"], "Verifikasi antrean terdepan")
         return jsonify({"message": "Laporan terdepan berhasil diproses (Dequeue).", "report": report})
+
+    @app.route("/api/reports/<int:report_id>/verify", methods=["POST"])
+    @login_required
+    @role_required("admin", "relawan")
+    def api_verify_report_by_id(report_id: int) -> Any:
+        report = engine.report_queue.remove_by_id(report_id)
+        if report is None:
+            return jsonify({"error": "Laporan tidak ditemukan di antrean."}), 404
+        _complete_report_verification(report, session["user"], "Verifikasi laporan")
+        return jsonify({"message": f"Laporan #{report_id} berhasil diverifikasi.", "report": report})
 
     @app.route("/api/stack", methods=["GET"])
     @login_required
@@ -418,12 +485,22 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     @login_required
     def api_get_patrols() -> Any:
         keyword = request.args.get("q", "")
-        items = engine.patrol_list.search(keyword) if keyword else engine.patrol_list.display()
+        raw_items = engine.patrol_list.search(keyword) if keyword else engine.patrol_list.display()
+        now_wib = datetime.now(timezone(timedelta(hours=7)))
+        items = [
+            {
+                **item,
+                "province": _infer_patrol_province(item),
+                "is_realtime_active": _is_schedule_active_wib(item.get("schedule_time", ""), now_wib),
+            }
+            for item in raw_items
+        ]
         return jsonify(
             {
                 "items": items,
                 "size": engine.patrol_list.size(),
                 "current": engine.patrol_list.current_patrol(),
+                "server_time_wib": now_wib.strftime("%H:%M WIB"),
             }
         )
 
@@ -463,6 +540,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
 
     @app.route("/api/patrols/next", methods=["POST"])
     @login_required
+    @role_required("admin", "relawan")
     def api_next_patrol() -> Any:
         nxt = engine.patrol_list.next_repeat()
         if nxt is None:
@@ -562,21 +640,64 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     def api_get_graph() -> Any:
         return jsonify(engine.road_graph.display())
 
+    def _best_intermediate_water(start_id: str, hotspot_id: str) -> str | None:
+        waters = [n for n in engine.road_graph.nodes.values() if n.node_type == "water"]
+        best_id, best_dist = None, float("inf")
+        for w in waters:
+            leg1 = engine.road_graph.dijkstra_shortest_path(start_id, w.id)
+            leg2 = engine.road_graph.dijkstra_shortest_path(w.id, hotspot_id)
+            if leg1.get("found") and leg2.get("found"):
+                total = float(leg1["total_distance_km"]) + float(leg2["total_distance_km"])
+                if total < best_dist:
+                    best_id, best_dist = w.id, total
+        if best_id:
+            return best_id
+        ref = engine.road_graph.nodes.get(hotspot_id) or engine.road_graph.nodes.get(start_id)
+        if ref and waters:
+            return min(waters, key=lambda w: (w.lat - ref.lat) ** 2 + (w.lng - ref.lng) ** 2).id
+        return None
+
+    def _nearest_evacuation(hotspot_id: str) -> str | None:
+        evacs = [n for n in engine.road_graph.nodes.values() if n.node_type == "evacuation"]
+        best_id, best_dist = None, float("inf")
+        for ev in evacs:
+            leg = engine.road_graph.dijkstra_shortest_path(hotspot_id, ev.id)
+            if leg.get("found") and float(leg["total_distance_km"]) < best_dist:
+                best_id, best_dist = ev.id, float(leg["total_distance_km"])
+        if best_id:
+            return best_id
+        ref = engine.road_graph.nodes.get(hotspot_id)
+        if ref and evacs:
+            return min(evacs, key=lambda ev: (ev.lat - ref.lat) ** 2 + (ev.lng - ref.lng) ** 2).id
+        return None
+
     @app.route("/api/graph/route", methods=["GET"])
     @login_required
     def api_find_route() -> Any:
         waypoints_param = request.args.get("waypoints", "").strip()
+        auto_detected: dict[str, Any] = {}
         if waypoints_param:
             waypoints = [w.strip() for w in waypoints_param.split(",") if w.strip()]
             dijkstra = engine.road_graph.dijkstra_multi_waypoint(waypoints)
             start_id = waypoints[0] if waypoints else "POSKO_PLK"
+        elif request.args.get("hotspot"):
+            start_id = request.args.get("start", "POSKO_PLK")
+            hotspot_id = request.args.get("hotspot", "API_SEB")
+            water_id = _best_intermediate_water(start_id, hotspot_id)
+            evac_id = _nearest_evacuation(hotspot_id)
+            waypoints = [w for w in (start_id, water_id, hotspot_id, evac_id) if w]
+            dijkstra = engine.road_graph.dijkstra_multi_waypoint(waypoints)
+            if water_id and water_id in engine.road_graph.nodes:
+                auto_detected["water"] = {"id": water_id, "name": engine.road_graph.nodes[water_id].name}
+            if evac_id and evac_id in engine.road_graph.nodes:
+                auto_detected["evacuation"] = {"id": evac_id, "name": engine.road_graph.nodes[evac_id].name}
         else:
             start_id = request.args.get("start", "POSKO_PLK")
             end_id = request.args.get("end", "API_SEB")
             dijkstra = engine.road_graph.dijkstra_shortest_path(start_id, end_id)
         bfs_order = engine.road_graph.bfs(start_id)
         dfs_order = engine.road_graph.dfs_recursive(start_id)
-        return jsonify({"dijkstra": dijkstra, "bfs": bfs_order, "dfs_recursive": dfs_order})
+        return jsonify({"dijkstra": dijkstra, "bfs": bfs_order, "dfs_recursive": dfs_order, "auto_detected": auto_detected})
 
     @app.route("/api/graph/edge/toggle", methods=["POST"])
     @login_required

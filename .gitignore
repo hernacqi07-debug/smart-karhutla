@@ -7,3 +7,6 @@ karhutla.db
 *.log
 .DS_Store
 apakah/
+
+.vercel
+.env*

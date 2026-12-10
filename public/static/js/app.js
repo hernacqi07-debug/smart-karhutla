@@ -124,7 +124,10 @@ function reportCard(r, front, i) {
     <p>${esc(r.description)}</p>
     <div class="report-meta"><span><svg class="ic"><use href="#i-user"/></svg>${esc(r.reporter_name)}</span><span><svg class="ic"><use href="#i-clock"/></svg>${esc(timeAgo(r.created_at))}</span>
       ${statusBadge(r.status)}${front ? '<span class="badge pine">Diproses berikutnya</span>' : ""}</div>
-    ${r.lat != null ? `<div class="report-actions"><button type="button" class="btn btn-tonal sm" onclick="focusReportOnMap(${Number(r.id)})"><span class="btn-label"><svg class="ic sm"><use href="#i-pin"/></svg>Lihat di peta</span></button></div>` : ""}
+    <div class="report-actions">
+      ${CAN_EDIT && r.status === "queued" ? `<button type="button" class="btn btn-primary sm" onclick="verifyReportById(${Number(r.id)}, this)"><span class="btn-label"><svg class="ic sm"><use href="#i-check"/></svg>Verifikasi</span><span class="btn-state"><span class="spinner st-spin"></span><span class="st-done"><svg class="ic"><use href="#i-check"/></svg></span></span></button>` : ""}
+      ${r.lat != null ? `<button type="button" class="btn btn-tonal sm" onclick="focusReportOnMap(${Number(r.id)})"><span class="btn-label"><svg class="ic sm"><use href="#i-pin"/></svg>Lihat di peta</span></button>` : ""}
+    </div>
   </article>`;
 }
 const actionIcon = { ENQUEUE_REPORT: "i-flag", DEQUEUE_VERIFY: "i-check", TOGGLE_EDGE: "i-route", ADD_REGION: "i-tree", INIT: "i-info" };
@@ -150,6 +153,10 @@ async function loadReports() {
 async function processNextReport() {
   const btn = document.getElementById("btn-verify");
   try { btnState(btn, "loading"); const res = await apiFetch("/api/reports/process", { method: "POST" }); btnState(btn, "done"); showToast(res.message); loadReports(); }
+  catch (err) { btnState(btn, null); showToast(err.message, true); }
+}
+async function verifyReportById(id, btn) {
+  try { btnState(btn, "loading"); const res = await apiFetch(`/api/reports/${id}/verify`, { method: "POST" }); btnState(btn, "done"); showToast(res.message); loadReports(); }
   catch (err) { btnState(btn, null); showToast(err.message, true); }
 }
 async function undoLastAction() {
@@ -217,24 +224,54 @@ async function deleteRegion(id, name) {
   try { const res = await apiFetch(`/api/regions/${id}`, { method: "DELETE" }); showToast(res.message); loadRegions(); }
   catch (err) { showToast(err.message, true); }
 }
+function goToMapReport() {
+  switchTab("map");
+  setTimeout(() => { if (typeof startReport === "function") startReport(); }, 180);
+}
 
 /* ---------- 5. Patroli ---------- */
 async function loadPatrols() {
   try {
     const kw = encodeURIComponent(document.getElementById("patrol-search").value || "");
     const data = await apiFetch(`/api/patrols?q=${kw}`);
-    document.getElementById("patrol-list").innerHTML = data.items.length ? data.items.map((p, i) => `
-      <article class="card patrol ${p.is_current ? "active" : ""} reveal" style="--i:${i}">
-        <div class="patrol-top"><h4>${esc(p.unit_name)}</h4>${p.is_current ? '<span class="now-badge"><span class="dot live"></span>Bertugas</span>' : `<span class="badge ok">${esc(p.status)}</span>`}</div>
-        <dl>
-          <div><dt><svg class="ic"><use href="#i-pin"/></svg></dt><dd>${esc(p.area_target)}</dd></div>
-          <div><dt><svg class="ic"><use href="#i-clock"/></svg></dt><dd class="mono" style="font-size:12.5px">${esc(p.schedule_time)}</dd></div>
-          <div><dt><svg class="ic"><use href="#i-user"/></svg></dt><dd>${esc(p.personnel_count)} personel</dd></div>
-          <div><dt><svg class="ic"><use href="#i-shield"/></svg></dt><dd>${esc(p.equipment)}</dd></div>
-        </dl>
-        ${CAN_EDIT ? `<div><button type="button" class="btn btn-danger sm" onclick="deletePatrol(${Number(p.id)})"><span class="btn-label"><svg class="ic sm"><use href="#i-trash"/></svg>Hapus</span></button></div>` : ""}
-      </article>`).join("")
-      : '<div class="empty" style="grid-column:1/-1"><svg class="ic"><use href="#i-shield"/></svg><b>Belum ada jadwal</b><span>Tambahkan unit patroli pertama.</span></div>';
+    const clk = document.getElementById("patrol-clock");
+    if (clk && data.server_time_wib) clk.textContent = `Real-time · ${data.server_time_wib}`;
+    if (!data.items.length) {
+      document.getElementById("patrol-list").innerHTML = '<div class="empty" style="grid-column:1/-1"><svg class="ic"><use href="#i-shield"/></svg><b>Belum ada jadwal</b><span>Tambahkan unit patroli pertama.</span></div>';
+      return;
+    }
+    const groups = new Map();
+    data.items.forEach((p) => {
+      const prov = p.province || "Lainnya";
+      if (!groups.has(prov)) groups.set(prov, []);
+      groups.get(prov).push(p);
+    });
+    let html = "", idx = 0;
+    for (const [prov, items] of groups.entries()) {
+      const activeCount = items.filter((x) => x.is_realtime_active).length;
+      html += `<div style="grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;border-bottom:1px solid var(--border);padding-bottom:6px">
+        <strong style="font-size:14px">${esc(prov)}</strong>
+        <span class="badge ${activeCount ? "ok" : "line"}">${activeCount ? `${activeCount} sedang bertugas` : `${items.length} unit siaga`}</span>
+      </div>`;
+      html += items.map((p) => {
+        const i = idx++;
+        const active = !!p.is_realtime_active;
+        const badge = active
+          ? '<span class="now-badge"><span class="dot live"></span>Bertugas</span>'
+          : (p.is_current ? '<span class="badge pine">Giliran</span>' : `<span class="badge ok">${esc(p.status)}</span>`);
+        return `<article class="card patrol ${active || p.is_current ? "active" : ""} reveal" style="--i:${i}">
+          <div class="patrol-top"><h4>${esc(p.unit_name)}</h4>${badge}</div>
+          <dl>
+            <div><dt><svg class="ic"><use href="#i-pin"/></svg></dt><dd>${esc(p.area_target)}</dd></div>
+            <div><dt><svg class="ic"><use href="#i-clock"/></svg></dt><dd class="mono" style="font-size:12.5px">${esc(p.schedule_time)}</dd></div>
+            <div><dt><svg class="ic"><use href="#i-user"/></svg></dt><dd>${esc(p.personnel_count)} personel</dd></div>
+            <div><dt><svg class="ic"><use href="#i-shield"/></svg></dt><dd>${esc(p.equipment)}</dd></div>
+          </dl>
+          ${CAN_EDIT ? `<div><button type="button" class="btn btn-danger sm" onclick="deletePatrol(${Number(p.id)})"><span class="btn-label"><svg class="ic sm"><use href="#i-trash"/></svg>Hapus</span></button></div>` : ""}
+        </article>`;
+      }).join("");
+    }
+    document.getElementById("patrol-list").innerHTML = html;
   } catch (err) { showToast(err.message, true); }
 }
 async function addPatrol() {

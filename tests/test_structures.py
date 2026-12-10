@@ -146,3 +146,49 @@ def test_flask_multiuser_and_queue_undo_flow(tmp_path: Path) -> None:
     ov = client.get("/api/overview").get_json()
     assert ov["total_burned_ha_recursive"] > 0
     assert ov["total_hotspots_recursive"] > 0
+
+
+def test_revisions_verify_by_id_patrol_and_autodetect_route(tmp_path: Path) -> None:
+    from datetime import datetime, timezone
+
+    db_file = str(tmp_path / "test_revisions.db")
+    app = create_app(db_file)
+    app.config["TESTING"] = True
+    client = app.test_client()
+
+    # 1. Verify push_activity handles datetime objects cleanly (Bug #1)
+    engine = app.config["ENGINE"]
+    item = engine.push_activity(
+        "admin",
+        "DEQUEUE_VERIFY",
+        "Test datetime payload",
+        {"type": "requeue_report", "report": {"id": 999, "created_at": datetime.now(timezone.utc)}},
+    )
+    assert item["id"] > 0
+
+    # 2. Warga cannot rotate patrol shift (Bug #2), Relawan/Admin can
+    client.post("/login", data={"email": "warga", "password": "warga123"})
+    assert client.post("/api/patrols/next").status_code == 403
+
+    client.post("/login", data={"email": "relawan", "password": "relawan123"})
+    assert client.post("/api/patrols/next").status_code == 200
+
+    # 3. Patrols include province grouping & real-time WIB status (Catatan #3 & #7)
+    pat_data = client.get("/api/patrols").get_json()
+    assert "server_time_wib" in pat_data
+    assert all("province" in p and "is_realtime_active" in p for p in pat_data["items"])
+
+    # 4. Per-card report verification by ID + Undo (Catatan #5)
+    queued = client.get("/api/reports").get_json()["queue"]
+    assert len(queued) > 0
+    target_id = queued[-1]["id"]
+    ver_res = client.post(f"/api/reports/{target_id}/verify")
+    assert ver_res.status_code == 200
+    assert ver_res.get_json()["report"]["status"] == "verified"
+    assert client.post("/api/undo").status_code == 200
+
+    # 5. Auto-detect nearest water & evacuation in /api/graph/route (Catatan #4)
+    route_res = client.get("/api/graph/route?start=POSKO_PLK&hotspot=API_SEB").get_json()
+    assert route_res["dijkstra"]["found"] is True
+    assert route_res["auto_detected"]["water"]["id"]
+    assert route_res["auto_detected"]["evacuation"]["id"]

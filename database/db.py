@@ -5,6 +5,8 @@ import json
 import os
 import sqlite3
 from typing import Any, Optional
+import urllib.error
+import urllib.request
 from werkzeug.security import generate_password_hash, check_password_hash
 
 from database.geo import project_svg
@@ -488,8 +490,64 @@ def migrate_nationwide(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _supabase_auth_config() -> Optional[tuple[str, str]]:
+    """Return (SUPABASE_URL, SUPABASE_ANON_KEY) when configured."""
+    url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    key = os.environ.get("SUPABASE_ANON_KEY", "").strip()
+    if url and key:
+        return url, key
+    return None
+
+
+def _supabase_auth_request(path: str, payload: dict[str, Any], url: str, key: str) -> tuple[int, dict[str, Any]]:
+    """Perform a JSON POST request to Supabase Auth REST API."""
+    req = urllib.request.Request(
+        f"{url}{path}",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "apikey": key,
+            "Authorization": f"Bearer {key}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8") or "{}"
+        try:
+            return exc.code, json.loads(body)
+        except json.JSONDecodeError:
+            return exc.code, {"msg": body}
+
+
 def authenticate_user(username: str, password: str, db_path: str = DEFAULT_DB_PATH) -> Optional[dict[str, Any]]:
-    """Verify user credentials and return user dict if valid."""
+    """Verify user credentials via Supabase Auth (when configured) or SQLite fallback."""
+    sb = _supabase_auth_config() if db_path == DEFAULT_DB_PATH else None
+    if sb:
+        url, key = sb
+        status, data = _supabase_auth_request(
+            "/auth/v1/token?grant_type=password",
+            {"email": username.strip(), "password": password},
+            url,
+            key,
+        )
+        if status != 200:
+            return None
+        user = data.get("user") or {}
+        meta = user.get("user_metadata") or {}
+        role = meta.get("role") if meta.get("role") in ("admin", "relawan", "warga") else "warga"
+        email = user.get("email") or username.strip()
+        full_name = (meta.get("full_name") or email.split("@")[0]).strip()
+        return {
+            "id": user.get("id"),
+            "username": email,
+            "email": email,
+            "full_name": full_name,
+            "role": role,
+        }
+
     conn = get_connection(db_path)
     try:
         row = conn.execute("SELECT * FROM users WHERE username = ?", (username.strip(),)).fetchone()
@@ -508,9 +566,35 @@ def authenticate_user(username: str, password: str, db_path: str = DEFAULT_DB_PA
 def create_user(
     username: str, password: str, full_name: str, role: str = "warga", db_path: str = DEFAULT_DB_PATH
 ) -> tuple[bool, str]:
-    """Register a new user in SQLite."""
+    """Register a new user via Supabase Auth (when configured) or SQLite fallback."""
     if role not in ("admin", "relawan", "warga"):
         return False, "Peran pengguna tidak valid."
+
+    sb = _supabase_auth_config() if db_path == DEFAULT_DB_PATH else None
+    if sb:
+        email = username.strip()
+        if "@" not in email or "." not in email.split("@")[-1]:
+            return False, "Masukkan alamat email yang valid."
+        if len(password) < 6:
+            return False, "Kata sandi minimal 6 karakter."
+        url, key = sb
+        status, data = _supabase_auth_request(
+            "/auth/v1/signup",
+            {
+                "email": email,
+                "password": password,
+                "data": {"full_name": (full_name or email.split("@")[0]).strip(), "role": role},
+            },
+            url,
+            key,
+        )
+        if status in (200, 201):
+            if data.get("session") or data.get("access_token"):
+                return True, "Registrasi berhasil."
+            return True, "Registrasi berhasil. Cek email untuk verifikasi akun sebelum login."
+        err_msg = data.get("msg") or data.get("error_description") or data.get("message") or "Registrasi gagal."
+        return False, str(err_msg)
+
     if len(username.strip()) < 3 or len(password) < 4:
         return False, "Username minimal 3 karakter dan password minimal 4 karakter."
     conn = get_connection(db_path)
