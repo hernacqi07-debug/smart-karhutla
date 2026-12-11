@@ -8,7 +8,7 @@ import os
 import re
 import secrets
 from typing import Any, Callable
-from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, has_request_context, jsonify, redirect, render_template, request, session, url_for
 
 from database.db import DEFAULT_DB_PATH, authenticate_user, create_user, get_connection, init_db
 from database.geo import INDONESIA_BOUNDS, PROVINCE_NAMES, _haversine_km, nearest_province, parse_coordinates, provinces_payload
@@ -176,6 +176,8 @@ class KarhutlaEngine:
             self.activity_stack.push(item)
             if clear_redo:
                 self.redo_stack.clear()
+                if has_request_context():
+                    session.pop("redo_stack", None)
             return item
         finally:
             conn.close()
@@ -458,12 +460,38 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
         _complete_report_verification(report, session["user"], "Verifikasi laporan")
         return jsonify({"message": f"Laporan #{report_id} berhasil diverifikasi.", "report": report})
 
+    def _redo_size() -> int:
+        sess_redo = session.get("redo_stack") or []
+        return max(len(sess_redo), engine.redo_stack.size())
+
+    def _push_redo(item: dict[str, Any]) -> None:
+        engine.redo_stack.push(item)
+        compact = {
+            "action_type": item.get("action_type"),
+            "summary": item.get("summary"),
+            "undo_payload": item.get("undo_payload"),
+        }
+        sess_redo = list(session.get("redo_stack") or [])
+        sess_redo.append(compact)
+        session["redo_stack"] = sess_redo[-10:]
+        session.modified = True
+
+    def _pop_redo() -> dict[str, Any] | None:
+        sess_redo = list(session.get("redo_stack") or [])
+        if sess_redo:
+            item = sess_redo.pop()
+            session["redo_stack"] = sess_redo
+            session.modified = True
+            engine.redo_stack.pop()
+            return item
+        return engine.redo_stack.pop()
+
     @app.route("/api/stack", methods=["GET"])
     @login_required
     def api_get_stack() -> Any:
         keyword = request.args.get("q", "")
         items = engine.activity_stack.search(keyword) if keyword else engine.activity_stack.display()
-        return jsonify({"items": items, "size": engine.activity_stack.size(), "redo_size": engine.redo_stack.size()})
+        return jsonify({"items": items, "size": engine.activity_stack.size(), "redo_size": _redo_size()})
 
     @app.route("/api/undo", methods=["POST"])
     @login_required
@@ -506,14 +534,14 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
         finally:
             conn.close()
 
-        engine.redo_stack.push(top)
-        return jsonify({"message": f"Undo berhasil (Stack Pop): {top['summary']}", "undone": top, "redo_size": engine.redo_stack.size()})
+        _push_redo(top)
+        return jsonify({"message": f"Undo berhasil (Stack Pop): {top['summary']}", "undone": top, "redo_size": _redo_size()})
 
     @app.route("/api/redo", methods=["POST"])
     @login_required
     @role_required("admin", "relawan")
     def api_redo() -> Any:
-        item = engine.redo_stack.pop()
+        item = _pop_redo()
         if item is None:
             return jsonify({"error": "Tidak ada aksi untuk di-Redo."}), 404
 
@@ -542,7 +570,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
             conn.close()
 
         engine.push_activity(user["username"], item["action_type"], item["summary"], payload, clear_redo=False)
-        return jsonify({"message": f"Redo berhasil: {item['summary']}", "redone": item, "redo_size": engine.redo_stack.size()})
+        return jsonify({"message": f"Redo berhasil: {item['summary']}", "redone": item, "redo_size": _redo_size()})
 
     # -------------------- Linked List (Patrols) --------------------
     @app.route("/api/patrols", methods=["GET"])
