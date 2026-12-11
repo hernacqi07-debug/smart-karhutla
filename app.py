@@ -11,7 +11,7 @@ from typing import Any, Callable
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 
 from database.db import DEFAULT_DB_PATH, authenticate_user, create_user, get_connection, init_db
-from database.geo import INDONESIA_BOUNDS, PROVINCE_NAMES, nearest_province, parse_coordinates, provinces_payload
+from database.geo import INDONESIA_BOUNDS, PROVINCE_NAMES, _haversine_km, nearest_province, parse_coordinates, provinces_payload
 from structures import (
     ActivityStack,
     GraphNode,
@@ -83,6 +83,7 @@ class KarhutlaEngine:
         self.db_path = db_path
         self.report_queue = ReportQueue()
         self.activity_stack = ActivityStack()
+        self.redo_stack = ActivityStack()
         self.patrol_list = PatrolLinkedList()
         self.region_tree = RegionTree()
         self.road_graph = KarhutlaGraph()
@@ -107,6 +108,7 @@ class KarhutlaEngine:
 
             # 2. Stack: activity logs ordered oldest->newest so newest sits on top
             self.activity_stack.clear()
+            self.redo_stack.clear()
             for row in conn.execute("SELECT * FROM activity_logs ORDER BY id ASC"):
                 item = _serialize_row(row)
                 item["undo_payload"] = json.loads(item["undo_payload"])
@@ -157,7 +159,9 @@ class KarhutlaEngine:
         finally:
             conn.close()
 
-    def push_activity(self, actor: str, action_type: str, summary: str, undo_payload: dict[str, Any]) -> dict[str, Any]:
+    def push_activity(
+        self, actor: str, action_type: str, summary: str, undo_payload: dict[str, Any], clear_redo: bool = True
+    ) -> dict[str, Any]:
         """Persist activity log to SQLite and push onto ActivityStack."""
         conn = get_connection(self.db_path)
         try:
@@ -170,6 +174,8 @@ class KarhutlaEngine:
             item = _serialize_row(row)
             item["undo_payload"] = undo_payload
             self.activity_stack.push(item)
+            if clear_redo:
+                self.redo_stack.clear()
             return item
         finally:
             conn.close()
@@ -317,19 +323,35 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
             }
         )
 
-    # -------------------- Queue (Reports) & Stack (Undo) --------------------
+    def _recommend_nearest_posko(report: dict[str, Any]) -> dict[str, Any] | None:
+        poskos = [n for n in engine.road_graph.nodes.values() if n.node_type == "posko"]
+        if not poskos:
+            return None
+        lat, lng = report.get("lat"), report.get("lng")
+        if lat is not None and lng is not None:
+            best = min(poskos, key=lambda p: _haversine_km(float(lat), float(lng), p.lat, p.lng))
+            dist = round(_haversine_km(float(lat), float(lng), best.lat, best.lng), 1)
+            return {"id": best.id, "name": best.name, "distance_km": dist}
+        return {"id": poskos[0].id, "name": poskos[0].name, "distance_km": None}
+
+    # -------------------- Queue (Reports) & Stack (Undo/Redo) --------------------
     @app.route("/api/reports", methods=["GET"])
     @login_required
     def api_get_reports() -> Any:
         keyword = request.args.get("q", "")
         conn = get_connection(db_path)
         try:
-            all_reports = [dict(r) for r in conn.execute("SELECT * FROM reports ORDER BY id DESC").fetchall()]
+            all_reports = [_serialize_row(r) for r in conn.execute("SELECT * FROM reports ORDER BY id DESC").fetchall()]
         finally:
             conn.close()
+        queued = engine.report_queue.search(keyword) if keyword else engine.report_queue.display()
+        for r in queued:
+            r["recommended_posko"] = _recommend_nearest_posko(r)
+        for r in all_reports:
+            r["recommended_posko"] = _recommend_nearest_posko(r)
         return jsonify(
             {
-                "queue": engine.report_queue.search(keyword) if keyword else engine.report_queue.display(),
+                "queue": queued,
                 "queue_size": engine.report_queue.size(),
                 "all_reports": all_reports,
             }
@@ -441,7 +463,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     def api_get_stack() -> Any:
         keyword = request.args.get("q", "")
         items = engine.activity_stack.search(keyword) if keyword else engine.activity_stack.display()
-        return jsonify({"items": items, "size": engine.activity_stack.size()})
+        return jsonify({"items": items, "size": engine.activity_stack.size(), "redo_size": engine.redo_stack.size()})
 
     @app.route("/api/undo", methods=["POST"])
     @login_required
@@ -484,7 +506,43 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
         finally:
             conn.close()
 
-        return jsonify({"message": f"Undo berhasil (Stack Pop): {top['summary']}", "undone": top})
+        engine.redo_stack.push(top)
+        return jsonify({"message": f"Undo berhasil (Stack Pop): {top['summary']}", "undone": top, "redo_size": engine.redo_stack.size()})
+
+    @app.route("/api/redo", methods=["POST"])
+    @login_required
+    @role_required("admin", "relawan")
+    def api_redo() -> Any:
+        item = engine.redo_stack.pop()
+        if item is None:
+            return jsonify({"error": "Tidak ada aksi untuk di-Redo."}), 404
+
+        payload = item.get("undo_payload") or {}
+        action_type = payload.get("type", "noop")
+        user = session["user"]
+        conn = get_connection(db_path)
+        try:
+            if action_type == "requeue_report":
+                rep = payload["report"]
+                engine.report_queue.remove_by_id(rep["id"])
+                conn.execute("UPDATE reports SET status = 'verified' WHERE id = ?", (rep["id"],))
+                conn.commit()
+            elif action_type == "toggle_edge":
+                new_status = "blocked" if payload["prev_status"] == "open" else "open"
+                conn.execute(
+                    "UPDATE graph_edges SET status = ? WHERE (src = ? AND dst = ?) OR (src = ? AND dst = ?)",
+                    (new_status, payload["src"], payload["dst"], payload["dst"], payload["src"]),
+                )
+                engine.road_graph.set_edge_status(payload["src"], payload["dst"], new_status)
+                conn.commit()
+            else:
+                conn.commit()
+                return jsonify({"error": "Aksi ini tidak mendukung Redo otomatis."}), 400
+        finally:
+            conn.close()
+
+        engine.push_activity(user["username"], item["action_type"], item["summary"], payload, clear_redo=False)
+        return jsonify({"message": f"Redo berhasil: {item['summary']}", "redone": item, "redo_size": engine.redo_stack.size()})
 
     # -------------------- Linked List (Patrols) --------------------
     @app.route("/api/patrols", methods=["GET"])
@@ -682,13 +740,16 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     def api_find_route() -> Any:
         waypoints_param = request.args.get("waypoints", "").strip()
         auto_detected: dict[str, Any] = {}
+        compare_target = None
         if waypoints_param:
             waypoints = [w.strip() for w in waypoints_param.split(",") if w.strip()]
             dijkstra = engine.road_graph.dijkstra_multi_waypoint(waypoints)
             start_id = waypoints[0] if waypoints else "POSKO_PLK"
+            compare_target = waypoints[-1] if len(waypoints) > 1 else None
         elif request.args.get("hotspot"):
             start_id = request.args.get("start", "POSKO_PLK")
             hotspot_id = request.args.get("hotspot", "API_SEB")
+            compare_target = hotspot_id
             water_id = _best_intermediate_water(start_id, hotspot_id)
             evac_id = _nearest_evacuation(hotspot_id)
             waypoints = [w for w in (start_id, water_id, hotspot_id, evac_id) if w]
@@ -700,10 +761,83 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
         else:
             start_id = request.args.get("start", "POSKO_PLK")
             end_id = request.args.get("end", "API_SEB")
+            compare_target = end_id
             dijkstra = engine.road_graph.dijkstra_shortest_path(start_id, end_id)
         bfs_order = engine.road_graph.bfs(start_id)
         dfs_order = engine.road_graph.dfs_recursive(start_id)
-        return jsonify({"dijkstra": dijkstra, "bfs": bfs_order, "dfs_recursive": dfs_order, "auto_detected": auto_detected})
+        comparison = engine.road_graph.compare_algorithms(start_id, compare_target) if compare_target else {}
+        return jsonify(
+            {
+                "dijkstra": dijkstra,
+                "bfs": bfs_order,
+                "dfs_recursive": dfs_order,
+                "auto_detected": auto_detected,
+                "comparison": comparison,
+            }
+        )
+
+    @app.route("/api/iot/simulate", methods=["POST"])
+    @login_required
+    @role_required("admin", "relawan")
+    def api_iot_simulate() -> Any:
+        """Simulate virtual ESP32 + LoRa telemetry and optionally enqueue an alert report."""
+        data = request.get_json(silent=True) or {}
+        node_id = (data.get("node_id") or "API_SEB").strip()
+        preset = (data.get("preset") or "Normal").strip()
+        temp_c = float(data.get("temp_c") or 29.0)
+        co_ppm = float(data.get("co_ppm") or 35.0)
+        humidity_pct = float(data.get("humidity_pct") or 65.0)
+        soil_pct = float(data.get("soil_moisture_pct") or 52.0)
+        trigger_report = bool(data.get("trigger_report", False))
+
+        node = engine.road_graph.nodes.get(node_id)
+        if node is None:
+            return jsonify({"error": "Node sensor tidak ditemukan pada Graph."}), 404
+
+        telemetry = {
+            "device": "ESP32-WROOM-32 + LoRa-SX1278",
+            "node_id": node.id,
+            "node_name": node.name,
+            "preset": preset,
+            "sensors": {
+                "temp_c": round(temp_c, 1),
+                "co_ppm": round(co_ppm, 1),
+                "humidity_pct": round(humidity_pct, 1),
+                "soil_moisture_pct": round(soil_pct, 1),
+            },
+            "alert_triggered": False,
+        }
+
+        if trigger_report or temp_c >= 45.0 or co_ppm >= 150.0:
+            severity = "Kritis" if (temp_c >= 55.0 or co_ppm >= 300.0) else ("Tinggi" if co_ppm >= 150.0 else "Sedang")
+            province = nearest_province(node.lat, node.lng)
+            desc = (
+                f"[Telemetri IoT ESP32 · {preset}] Suhu {temp_c:.1f}°C, Asap CO {co_ppm:.0f} ppm, "
+                f"Kelembapan {humidity_pct:.0f}%, Tanah {soil_pct:.0f}%."
+            )
+            conn = get_connection(db_path)
+            try:
+                cur = conn.execute(
+                    "INSERT INTO reports (reporter_name, reporter_role, location_name, province, severity, description, status, lat, lng) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
+                    (f"Sensor {node.id}", "iot", node.name, province, severity, desc, node.lat, node.lng),
+                )
+                conn.commit()
+                report = _serialize_row(conn.execute("SELECT * FROM reports WHERE id = ?", (cur.lastrowid,)).fetchone())
+            finally:
+                conn.close()
+            engine.report_queue.enqueue(report)
+            engine.push_activity(
+                session["user"]["username"],
+                "ENQUEUE_REPORT",
+                f"Alert IoT ESP32 ({node.id}): {node.name} ({severity})",
+                {"type": "delete_report", "report_id": report["id"]},
+            )
+            telemetry["alert_triggered"] = True
+            telemetry["report"] = report
+            return jsonify({"message": f"Alert IoT dari {node.name} masuk ke Queue antrean.", "telemetry": telemetry}), 201
+
+        return jsonify({"message": f"Telemetri normal dari {node.name} diterima.", "telemetry": telemetry})
 
     @app.route("/api/graph/edge/toggle", methods=["POST"])
     @login_required

@@ -29,19 +29,21 @@ const QUICK_TAGS = ["Asap tebal", "Api terlihat", "Dekat permukiman", "Lahan gam
 const SEVERITIES = ["Rendah", "Sedang", "Tinggi", "Kritis"];
 const STATUS_LABEL = { queued: "Menunggu", verified: "Terverifikasi", resolved: "Selesai" };
 
-let map = null, tileLayer = null, clusterLayer = null, nodeLayer = null, edgeLayer = null, routeLayer = null, meLayer = null;
+let map = null, tileLayer = null, clusterLayer = null, nodeLayer = null, edgeLayer = null, routeLayer = null, meLayer = null, thermalLayer = null, smokeLayer = null, unitLayer = null;
 let META = { provinces: [], bounds: { south: -11.5, north: 6.5, west: 94.5, east: 141.5 } };
 let graphData = { nodes: [], edges: [] };
 let reportsData = [];
 let highlightedPath = [];
 let mapMode = "leaflet";
 let mapFirstFit = true;
-let filters = { reports: true, hotspot: true, posko: true, water: true, evacuation: true, edges: false };
+let filters = { reports: true, hotspot: true, posko: true, water: true, evacuation: true, thermal: false, smoke: false, edges: false };
 let reportMode = false, draft = null, draftMarker = null, selectedMarker = null, currentCard = "route";
 let reportMarkers = new Map();
 let routeUserOpened = false;
 let geoToken = 0;
+let unitAnimTimer = null;
 const geoCache = new Map();
+const osrmCache = new Map();
 
 const $m = (s) => document.querySelector(s);
 const isMobile = () => matchMedia("(max-width: 860px)").matches;
@@ -70,8 +72,11 @@ function ensureMap() {
     : L.layerGroup();
   clusterLayer.addTo(map);
   edgeLayer = L.layerGroup().addTo(map);
+  thermalLayer = L.layerGroup().addTo(map);
+  smokeLayer = L.layerGroup().addTo(map);
   nodeLayer = L.layerGroup().addTo(map);
   routeLayer = L.layerGroup().addTo(map);
+  unitLayer = L.layerGroup().addTo(map);
   meLayer = L.layerGroup().addTo(map);
 
   map.on("click", onMapClick);
@@ -164,8 +169,9 @@ function renderEdgeList() {
   const nodeName = Object.fromEntries(graphData.nodes.map((n) => [n.id, n.name.split(",")[0]]));
   el.innerHTML = graphData.edges.map((e) => {
     const open = e.status === "open";
+    const cutBadge = e.is_cut_edge && open ? '<span class="badge" data-sev="Tinggi" style="margin-left:6px;font-size:10.5px">Cut-Edge</span>' : "";
     return `<div class="edge-row ${open ? "" : "blocked"}">
-      <div style="min-width:0"><b>${esc(e.src)} ↔ ${esc(e.dst)}</b><small>${esc(nodeName[e.src] || "")} · ${esc(nodeName[e.dst] || "")} · ${esc(e.distance_km)} km</small></div>
+      <div style="min-width:0"><b>${esc(e.src)} ↔ ${esc(e.dst)}</b>${cutBadge}<small>${esc(nodeName[e.src] || "")} · ${esc(nodeName[e.dst] || "")} · ${esc(e.distance_km)} km</small></div>
       ${canEdit
         ? `<button type="button" class="switch sm" role="switch" aria-checked="${open}" aria-label="Ruas ${esc(e.src)} ke ${esc(e.dst)} terbuka" onclick="toggleEdge('${esc(e.src)}','${esc(e.dst)}','${open ? "blocked" : "open"}')"></button>`
         : `<span class="badge ${open ? "ok" : ""}" ${open ? "" : 'data-sev="Kritis"'}>${open ? "Terbuka" : "Tertutup"}</span>`}
@@ -218,8 +224,28 @@ function isEdgeInPath(src, dst, path) {
 
 function renderMapLayers() {
   if (map && clusterLayer) {
-    clusterLayer.clearLayers(); nodeLayer.clearLayers(); edgeLayer.clearLayers(); reportMarkers.clear(); selectedMarker = null;
+    clusterLayer.clearLayers(); nodeLayer.clearLayers(); edgeLayer.clearLayers();
+    if (thermalLayer) thermalLayer.clearLayers();
+    if (smokeLayer) smokeLayer.clearLayers();
+    reportMarkers.clear(); selectedMarker = null;
     const nm = Object.fromEntries(graphData.nodes.map((n) => [n.id, n]));
+    if (filters.thermal && thermalLayer) {
+      graphData.nodes.filter((n) => n.node_type === "hotspot").forEach((n) => {
+        L.circle([n.lat, n.lng], { radius: 22000, color: "#ef4444", weight: 1, fillColor: "#ef4444", fillOpacity: 0.22, interactive: false }).addTo(thermalLayer);
+      });
+      reportsData.filter((r) => r.lat != null && r.lng != null).forEach((r) => {
+        const rad = r.severity === "Kritis" ? 26000 : r.severity === "Tinggi" ? 18000 : 12000;
+        L.circle([r.lat, r.lng], { radius: rad, color: "#f97316", weight: 1, fillColor: "#f97316", fillOpacity: 0.18, interactive: false }).addTo(thermalLayer);
+      });
+    }
+    if (filters.smoke && smokeLayer) {
+      graphData.nodes.filter((n) => n.node_type === "hotspot").forEach((n) => {
+        L.circle([n.lat, n.lng], { radius: 36000, color: "#94a3b8", weight: 1, dashArray: "4 4", fillColor: "#64748b", fillOpacity: 0.16, interactive: false }).addTo(smokeLayer);
+      });
+      reportsData.filter((r) => r.lat != null && r.lng != null).forEach((r) => {
+        L.circle([r.lat, r.lng], { radius: 30000, color: "#94a3b8", weight: 1, dashArray: "4 4", fillColor: "#64748b", fillOpacity: 0.14, interactive: false }).addTo(smokeLayer);
+      });
+    }
 
     if (filters.edges) {
       graphData.edges.forEach((e) => {
@@ -407,9 +433,15 @@ async function findRoute(silent) {
       drawRoute(d.path);
       const names = Object.fromEntries(graphData.nodes.map((n) => [n.id, n.name.split(",")[0]]));
       const legs = (d.legs || []).map((l, i) => `<div class="leg"><span>Tahap ${i + 1}: ${esc(names[l.from] || l.from)} → ${esc(names[l.to] || l.to)}</span><span class="mono">${esc(l.distance_km)} km</span></div>`).join("");
+      const cmp = res.comparison || {};
+      const cmpHtml = cmp.dijkstra ? `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px;font-size:11.5px">
+        <div class="card" style="padding:6px 8px"><b>Dijkstra</b><div class="mono">${cmp.dijkstra.found ? `${cmp.dijkstra.total_distance_km} km · ${cmp.dijkstra.hops} hop` : "N/A"}</div></div>
+        <div class="card" style="padding:6px 8px"><b>BFS</b><div class="mono">${cmp.bfs?.found ? `${cmp.bfs.total_distance_km} km · ${cmp.bfs.hops} hop` : "N/A"}</div></div>
+        <div class="card" style="padding:6px 8px"><b>DFS</b><div class="mono">${cmp.dfs?.found ? `${cmp.dfs.total_distance_km} km · ${cmp.dfs.hops} hop` : "N/A"}</div></div>
+      </div>` : "";
       out.innerHTML = `<div class="route-summary">
         <div class="route-km">${esc(d.total_distance_km)}<small>km total</small></div>
-        <div style="margin-top:10px">${legs}</div>
+        <div style="margin-top:10px">${legs}</div>${cmpHtml}
         <div class="pres-only mono faint" style="font-size:11.5px;margin-top:8px" ${presentationMode ? "" : "hidden"}>BFS: ${esc(res.bfs.join(" → "))}<br>DFS rekursif: ${esc(res.dfs_recursive.join(" → "))}</div></div>`;
       if (!silent) btnState(btn, "done");
     } else {
@@ -421,17 +453,74 @@ async function findRoute(silent) {
   } catch (err) { btnState(btn, null); showToast(err.message, true); }
 }
 
-function drawRoute(path) {
+async function fetchRoadGeometry(pts) {
+  if (pts.length < 2) return pts;
+  const key = pts.map((p) => `${p[0].toFixed(3)},${p[1].toFixed(3)}`).join(";");
+  if (osrmCache.has(key)) return osrmCache.get(key);
+  try {
+    const coords = pts.map((p) => `${p[1].toFixed(5)},${p[0].toFixed(5)}`).join(";");
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const resp = await fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson`, { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!resp.ok) return pts;
+    const data = await resp.json();
+    const geom = data?.routes?.[0]?.geometry?.coordinates;
+    if (Array.isArray(geom) && geom.length > 1) {
+      const roadPts = geom.map(([lng, lat]) => [lat, lng]);
+      osrmCache.set(key, roadPts);
+      return roadPts;
+    }
+  } catch (_) {}
+  return pts;
+}
+
+async function drawRoute(path) {
   if (!map || !routeLayer) return;
   routeLayer.clearLayers();
   if (path.length < 2) { renderMapLayers(); return; }
-  const pts = path.map(nodeById).filter(Boolean).map((n) => [n.lat, n.lng]);
+  const nodePts = path.map(nodeById).filter(Boolean).map((n) => [n.lat, n.lng]);
+  const pts = await fetchRoadGeometry(nodePts);
+  routeLayer.clearLayers();
   L.polyline(pts, { className: "route-casing", weight: 10, opacity: 0.9, lineCap: "round", lineJoin: "round", interactive: false }).addTo(routeLayer);
   const line = L.polyline(pts, { className: "route-line", weight: 5, lineCap: "round", lineJoin: "round", interactive: false }).addTo(routeLayer);
   if (line._path) { line._path.setAttribute("pathLength", "1"); line._path.classList.add("draw"); }
   const pad = !isMobile() ? { paddingTopLeft: [420, 40], paddingBottomRight: [90, 40] } : { paddingTopLeft: [20, 140], paddingBottomRight: [20, 150] };
   if (mapMode === "leaflet") map.flyToBounds(L.latLngBounds(pts), { ...pad, maxZoom: 11, duration: 1.2, animate: !prefersReduced() });
   renderMapLayers();
+}
+
+async function dispatchUnitToReport(reportId, poskoId) {
+  switchTab("map");
+  setTimeout(async () => {
+    await loadMap();
+    const rep = reportsData.find((x) => x.id === reportId);
+    const posko = nodeById(poskoId) || graphData.nodes.find((n) => n.node_type === "posko");
+    if (!rep || !posko || rep.lat == null || rep.lng == null || !map || !unitLayer) {
+      showToast("Koordinat laporan atau posko tidak tersedia untuk simulasi pengiriman.", "info");
+      return;
+    }
+    if (unitAnimTimer) { clearInterval(unitAnimTimer); unitAnimTimer = null; }
+    unitLayer.clearLayers();
+    const pts = await fetchRoadGeometry([[posko.lat, posko.lng], [rep.lat, rep.lng]]);
+    L.polyline(pts, { color: "#10b981", weight: 4, dashArray: "6 6", interactive: false }).addTo(unitLayer);
+    const icon = L.divIcon({ className: "mk", html: '<div class="pin is-posko" style="background:#10b981;color:#fff;transform:scale(1.1)"><svg class="ic sm"><use href="#i-shield"/></svg></div>', iconSize: [34, 34], iconAnchor: [17, 17] });
+    const marker = L.marker(pts[0], { icon, interactive: false }).addTo(unitLayer);
+    map.flyToBounds(L.latLngBounds(pts), { padding: [60, 60], maxZoom: 10, duration: 0.9 });
+    showToast(`Mengirim unit dari ${posko.name} menuju ${rep.location_name}...`, "info");
+    let step = 0;
+    const totalSteps = Math.min(45, Math.max(15, pts.length));
+    unitAnimTimer = setInterval(() => {
+      step += 1;
+      const idx = Math.min(pts.length - 1, Math.floor((step / totalSteps) * (pts.length - 1)));
+      marker.setLatLng(pts[idx]);
+      if (step >= totalSteps) {
+        clearInterval(unitAnimTimer);
+        unitAnimTimer = null;
+        showToast(`Unit dari ${posko.name} tiba di lokasi ${rep.location_name}.`);
+      }
+    }, 65);
+  }, 220);
 }
 
 /* ------------------------------------------------------------------ */

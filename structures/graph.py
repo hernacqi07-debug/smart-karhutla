@@ -239,19 +239,128 @@ class KarhutlaGraph:
                 self.dfs_recursive(edge.dst, visited, order)
         return order
 
+    def _path_distance(self, path: list[str]) -> float:
+        """Compute total distance in km along an explicit node path."""
+        total = 0.0
+        for idx in range(len(path) - 1):
+            u, v = path[idx], path[idx + 1]
+            edge = next((e for e in self.adjacency.get(u, []) if e.dst == v and e.status != "blocked"), None)
+            if edge is None:
+                return 0.0
+            total += edge.distance_km
+        return round(total, 2)
+
+    def bfs_shortest_path(self, start_id: str, end_id: str) -> dict[str, Any]:
+        """Find fewest-hop path from start_id to end_id using BFS."""
+        if start_id not in self.nodes or end_id not in self.nodes:
+            return {"found": False, "path": [], "hops": 0, "total_distance_km": None}
+        q: deque[str] = deque([start_id])
+        parent: dict[str, Optional[str]] = {start_id: None}
+        while q:
+            curr = q.popleft()
+            if curr == end_id:
+                break
+            for edge in self.adjacency.get(curr, []):
+                if edge.status != "blocked" and edge.dst not in parent:
+                    parent[edge.dst] = curr
+                    q.append(edge.dst)
+        if end_id not in parent:
+            return {"found": False, "path": [], "hops": 0, "total_distance_km": None}
+        path: list[str] = []
+        cur: Optional[str] = end_id
+        while cur is not None:
+            path.append(cur)
+            cur = parent[cur]
+        path.reverse()
+        return {"found": True, "path": path, "hops": max(0, len(path) - 1), "total_distance_km": self._path_distance(path)}
+
+    def dfs_path(self, start_id: str, end_id: str) -> dict[str, Any]:
+        """Find an exploratory path from start_id to end_id using recursive DFS."""
+        if start_id not in self.nodes or end_id not in self.nodes:
+            return {"found": False, "path": [], "hops": 0, "total_distance_km": None}
+        visited: set[str] = set()
+        path: list[str] = []
+
+        def _walk(node_id: str) -> bool:
+            visited.add(node_id)
+            path.append(node_id)
+            if node_id == end_id:
+                return True
+            for edge in self.adjacency.get(node_id, []):
+                if edge.status != "blocked" and edge.dst not in visited:
+                    if _walk(edge.dst):
+                        return True
+            path.pop()
+            return False
+
+        if not _walk(start_id):
+            return {"found": False, "path": [], "hops": 0, "total_distance_km": None}
+        return {"found": True, "path": path, "hops": max(0, len(path) - 1), "total_distance_km": self._path_distance(path)}
+
+    def compare_algorithms(self, start_id: str, end_id: str) -> dict[str, Any]:
+        """Compare Dijkstra (shortest km), BFS (fewest hops), and DFS (alternative path)."""
+        dij = self.dijkstra_shortest_path(start_id, end_id)
+        bfs_res = self.bfs_shortest_path(start_id, end_id)
+        dfs_res = self.dfs_path(start_id, end_id)
+        return {
+            "dijkstra": {
+                "found": dij["found"],
+                "path": dij["path"],
+                "hops": max(0, len(dij["path"]) - 1),
+                "total_distance_km": dij["total_distance_km"],
+            },
+            "bfs": bfs_res,
+            "dfs": dfs_res,
+        }
+
+    def find_cut_edges(self) -> list[dict[str, str]]:
+        """Identify critical bridge edges (cut-edges) on open edges using Tarjan's algorithm."""
+        disc: dict[str, int] = {}
+        low: dict[str, int] = {}
+        bridges: list[dict[str, str]] = []
+        timer = 0
+
+        def _tarjan(u: str, parent: Optional[str]) -> None:
+            nonlocal timer
+            timer += 1
+            disc[u] = low[u] = timer
+            for edge in self.adjacency.get(u, []):
+                if edge.status == "blocked":
+                    continue
+                v = edge.dst
+                if v == parent:
+                    continue
+                if v not in disc:
+                    _tarjan(v, u)
+                    low[u] = min(low[u], low[v])
+                    if low[v] > disc[u]:
+                        a, b = sorted((u, v))
+                        bridges.append({"src": a, "dst": b})
+                else:
+                    low[u] = min(low[u], disc[v])
+
+        for nid in self.nodes:
+            if nid not in disc:
+                _tarjan(nid, None)
+        return bridges
+
     def display(self) -> dict[str, Any]:
-        """Return serialized nodes and unique undirected edges for UI rendering."""
+        """Return serialized nodes, unique undirected edges, and critical cut-edges for UI rendering."""
         seen_pairs: set[tuple[str, str]] = set()
         unique_edges: list[dict[str, Any]] = []
+        cut_set = {tuple(sorted((b["src"], b["dst"]))) for b in self.find_cut_edges()}
         for src, edges in self.adjacency.items():
             for edge in edges:
                 pair = tuple(sorted((src, edge.dst)))
                 if pair not in seen_pairs:
                     seen_pairs.add(pair)
-                    unique_edges.append(edge.to_dict())
+                    item = edge.to_dict()
+                    item["is_cut_edge"] = pair in cut_set
+                    unique_edges.append(item)
         return {
             "nodes": [n.to_dict() for n in self.nodes.values()],
             "edges": unique_edges,
+            "cut_edges": [{"src": a, "dst": b} for a, b in sorted(cut_set)],
         }
 
     def clear(self) -> None:

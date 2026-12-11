@@ -192,3 +192,45 @@ def test_revisions_verify_by_id_patrol_and_autodetect_route(tmp_path: Path) -> N
     assert route_res["dijkstra"]["found"] is True
     assert route_res["auto_detected"]["water"]["id"]
     assert route_res["auto_detected"]["evacuation"]["id"]
+    assert route_res["comparison"]["dijkstra"]["found"] is True
+    assert route_res["comparison"]["bfs"]["found"] is True
+    assert route_res["comparison"]["dfs"]["found"] is True
+
+
+def test_redo_cut_edge_posko_recommendation_and_iot_simulation(tmp_path: Path) -> None:
+    db_file = str(tmp_path / "test_advanced.db")
+    app = create_app(db_file)
+    app.config["TESTING"] = True
+    client = app.test_client()
+
+    # 1. Cut-edge detection on a bridge graph
+    g = KarhutlaGraph()
+    for nid in ("A", "B", "C"):
+        g.add_node(GraphNode(nid, f"Node {nid}", "posko", -2.0, 113.0, 10, 10))
+    g.add_edge("A", "B", 5.0, "open")
+    g.add_edge("B", "C", 7.0, "open")
+    bridges = g.find_cut_edges()
+    assert len(bridges) == 2
+
+    # 2. Login as relawan -> verify report -> undo -> redo
+    client.post("/login", data={"email": "relawan", "password": "relawan123"})
+    rep_list = client.get("/api/reports").get_json()
+    assert rep_list["queue"][0]["recommended_posko"]["id"]
+
+    assert client.post("/api/reports/process").status_code == 200
+    assert client.post("/api/undo").status_code == 200
+    redo_res = client.post("/api/redo")
+    assert redo_res.status_code == 200
+    assert "Redo berhasil" in redo_res.get_json()["message"]
+
+    # 3. IoT simulation (normal + alert enqueue)
+    norm = client.post("/api/iot/simulate", json={"node_id": "API_SEB", "temp_c": 28, "co_ppm": 30})
+    assert norm.status_code == 200
+    assert norm.get_json()["telemetry"]["alert_triggered"] is False
+
+    alert = client.post(
+        "/api/iot/simulate",
+        json={"node_id": "API_SEB", "preset": "Kebakaran Aktif", "temp_c": 64, "co_ppm": 410, "trigger_report": True},
+    )
+    assert alert.status_code == 201
+    assert alert.get_json()["telemetry"]["alert_triggered"] is True

@@ -2,7 +2,7 @@
 "use strict";
 
 const TAB_TITLES = {
-  overview: "Ringkasan", map: "Peta", reports: "Laporan & riwayat", regions: "Wilayah terdampak", patrol: "Jadwal patroli", lab: "Lab struktur data",
+  overview: "Ringkasan", map: "Peta", reports: "Laporan & riwayat", regions: "Wilayah terdampak", patrol: "Jadwal patroli", iot: "Sensor IoT Virtual", lab: "Lab struktur data",
 };
 let presentationMode = false;
 let currentTab = null;
@@ -63,6 +63,7 @@ function switchTab(name) {
   if (name === "reports") loadReports();
   if (name === "regions") loadRegions();
   if (name === "patrol") loadPatrols();
+  if (name === "iot") loadIotNodes();
   if (name === "lab") loadLabState();
 }
 
@@ -123,9 +124,10 @@ function reportCard(r, front, i) {
       <span class="badge" data-sev="${esc(r.severity)}"><span class="sdot"></span>${esc(r.severity)}</span></div>
     <p>${esc(r.description)}</p>
     <div class="report-meta"><span><svg class="ic"><use href="#i-user"/></svg>${esc(r.reporter_name)}</span><span><svg class="ic"><use href="#i-clock"/></svg>${esc(timeAgo(r.created_at))}</span>
-      ${statusBadge(r.status)}${front ? '<span class="badge pine">Diproses berikutnya</span>' : ""}</div>
+      ${statusBadge(r.status)}${front ? '<span class="badge pine">Diproses berikutnya</span>' : ""}${r.recommended_posko ? `<span class="badge line">Rekomendasi: ${esc(r.recommended_posko.name.split(",")[0])}${r.recommended_posko.distance_km != null ? ` (${r.recommended_posko.distance_km} km)` : ""}</span>` : ""}</div>
     <div class="report-actions">
       ${CAN_EDIT && r.status === "queued" ? `<button type="button" class="btn btn-primary sm" onclick="verifyReportById(${Number(r.id)}, this)"><span class="btn-label"><svg class="ic sm"><use href="#i-check"/></svg>Verifikasi</span><span class="btn-state"><span class="spinner st-spin"></span><span class="st-done"><svg class="ic"><use href="#i-check"/></svg></span></span></button>` : ""}
+      ${CAN_EDIT && r.recommended_posko && r.lat != null ? `<button type="button" class="btn btn-pine-tonal sm" onclick="dispatchUnitToReport(${Number(r.id)}, '${esc(r.recommended_posko.id)}')"><span class="btn-label"><svg class="ic sm"><use href="#i-route"/></svg>Kirim Unit</span></button>` : ""}
       ${r.lat != null ? `<button type="button" class="btn btn-tonal sm" onclick="focusReportOnMap(${Number(r.id)})"><span class="btn-label"><svg class="ic sm"><use href="#i-pin"/></svg>Lihat di peta</span></button>` : ""}
     </div>
   </article>`;
@@ -148,6 +150,7 @@ async function loadReports() {
           <div class="tl-body"><b>${esc(it.summary)}</b><p class="mono" style="font-size:11.5px">${esc(it.action_type)}${presentationMode && i === 0 ? " · TOP" : ""}</p><small>${esc(it.actor)} · ${esc(timeAgo(it.created_at))}</small></div></div>`).join("")
       : `<div class="empty"><svg class="ic"><use href="#i-clock"/></svg><span>Belum ada aktivitas.</span></div>`;
     const c = document.getElementById("nav-count"); c.textContent = q.queue_size; c.hidden = !q.queue_size;
+    const redoBtn = document.getElementById("btn-redo"); if (redoBtn) redoBtn.disabled = !(s.redo_size > 0);
   } catch (err) { showToast(err.message, true); }
 }
 async function processNextReport() {
@@ -162,6 +165,11 @@ async function verifyReportById(id, btn) {
 async function undoLastAction() {
   const btn = document.getElementById("btn-undo");
   try { btnState(btn, "loading"); const res = await apiFetch("/api/undo", { method: "POST" }); btnState(btn, "done"); showToast(res.message); loadReports(); }
+  catch (err) { btnState(btn, null); showToast(err.message, true); }
+}
+async function redoLastAction() {
+  const btn = document.getElementById("btn-redo");
+  try { btnState(btn, "loading"); const res = await apiFetch("/api/redo", { method: "POST" }); btnState(btn, "done"); showToast(res.message); loadReports(); }
   catch (err) { btnState(btn, null); showToast(err.message, true); }
 }
 
@@ -325,6 +333,61 @@ async function resetLab() {
   catch (err) { showToast(err.message, true); }
 }
 
+/* ---------- 7. Sensor Virtual IoT (ESP32) ---------- */
+let iotPreset = "Normal";
+async function loadIotNodes() {
+  try {
+    const sel = document.getElementById("iot-node");
+    if (sel && !sel.options.length) {
+      const g = await apiFetch("/api/graph");
+      sel.innerHTML = (g.nodes || []).map((n) => `<option value="${esc(n.id)}">${esc(n.name)} (${esc(n.id)})</option>`).join("");
+    }
+    updateIotPreview();
+  } catch (err) { showToast(err.message, true); }
+}
+function applyIotPreset(name, temp, co, hum, soil) {
+  iotPreset = name;
+  document.getElementById("iot-temp").value = temp;
+  document.getElementById("iot-co").value = co;
+  document.getElementById("iot-hum").value = hum;
+  document.getElementById("iot-soil").value = soil;
+  updateIotPreview();
+}
+function updateIotPreview() {
+  const node = document.getElementById("iot-node")?.value || "API_SEB";
+  const temp = Number(document.getElementById("iot-temp")?.value || 29);
+  const co = Number(document.getElementById("iot-co")?.value || 35);
+  const hum = Number(document.getElementById("iot-hum")?.value || 68);
+  const soil = Number(document.getElementById("iot-soil")?.value || 54);
+  ["temp", "co", "hum", "soil"].forEach((k, idx) => {
+    const el = document.getElementById(`iot-${k}-v`);
+    if (el) el.textContent = [temp, co, hum, soil][idx];
+  });
+  const pre = document.getElementById("iot-json-preview");
+  if (pre) {
+    pre.textContent = JSON.stringify({ device: "ESP32-WROOM-32", radio: "LoRa-SX1278", node_id: node, preset: iotPreset, temp_c: temp, co_ppm: co, humidity_pct: hum, soil_moisture_pct: soil }, null, 2);
+  }
+}
+async function submitIotSimulation(forceAlert) {
+  const btn = document.getElementById(forceAlert ? "btn-iot-alert" : "btn-iot-send");
+  try {
+    btnState(btn, "loading");
+    const payload = {
+      node_id: document.getElementById("iot-node")?.value || "API_SEB",
+      preset: iotPreset,
+      temp_c: Number(document.getElementById("iot-temp")?.value || 29),
+      co_ppm: Number(document.getElementById("iot-co")?.value || 35),
+      humidity_pct: Number(document.getElementById("iot-hum")?.value || 68),
+      soil_moisture_pct: Number(document.getElementById("iot-soil")?.value || 54),
+      trigger_report: forceAlert,
+    };
+    const res = await apiFetch("/api/iot/simulate", { method: "POST", body: JSON.stringify(payload) });
+    btnState(btn, "done");
+    showToast(res.message);
+    refreshBadges();
+  } catch (err) { btnState(btn, null); showToast(err.message, true); }
+}
+
 /* ---------- Mulai ---------- */
 (function init() {
   const h = new Date().getHours(), first = String(USER_NAME).split(/[\s(]/)[0];
@@ -337,4 +400,18 @@ async function resetLab() {
   window.addEventListener("resize", movePill);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(movePill);
   window.addEventListener("hashchange", () => { const t = location.hash.replace("#", ""); if (t && t !== currentTab) switchTab(t); });
+  if (CAN_EDIT) {
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
+        if (e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); undoLastAction(); }
+        if (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey)) { e.preventDefault(); redoLastAction(); }
+      }
+    });
+  }
+  setInterval(() => {
+    if (document.hidden) return;
+    refreshBadges();
+    if (currentTab === "reports") loadReports();
+    else if (currentTab === "patrol") loadPatrols();
+  }, 8000);
 })();

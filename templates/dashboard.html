@@ -41,6 +41,9 @@
         <button type="button" class="nav-item" data-tab="reports" onclick="switchTab('reports')"><svg class="ic"><use href="#i-list"/></svg><span class="nav-label">Laporan</span><span class="nav-count" id="nav-count" hidden>0</span></button>
         <button type="button" class="nav-item" data-tab="regions" onclick="switchTab('regions')"><svg class="ic"><use href="#i-tree"/></svg><span class="nav-label">Wilayah</span></button>
         <button type="button" class="nav-item" data-tab="patrol" onclick="switchTab('patrol')"><svg class="ic"><use href="#i-shield"/></svg><span class="nav-label">Patroli</span></button>
+        {% if can_edit %}
+        <button type="button" class="nav-item" data-tab="iot" onclick="switchTab('iot')"><svg class="ic"><use href="#i-flame"/></svg><span class="nav-label">Sensor IoT</span></button>
+        {% endif %}
         {% if user.role == 'admin' %}
         <button type="button" class="nav-item pres-only" data-tab="lab" onclick="switchTab('lab')" hidden><svg class="ic"><use href="#i-terminal"/></svg><span class="nav-label">Lab Struktur Data</span></button>
         {% endif %}
@@ -193,6 +196,8 @@
                 <button type="button" class="leg-item" data-f="posko" aria-pressed="true" style="--c:#3b3833"><span class="sw"><svg class="ic"><use href="#i-home"/></svg></span>Posko</button>
                 <button type="button" class="leg-item" data-f="water" aria-pressed="true" style="--c:var(--water)"><span class="sw"><svg class="ic"><use href="#i-drop"/></svg></span>Sumber air</button>
                 <button type="button" class="leg-item" data-f="evacuation" aria-pressed="true" style="--c:#3a8a5d"><span class="sw"><svg class="ic"><use href="#i-cross"/></svg></span>Evakuasi</button>
+                <button type="button" class="leg-item" data-f="thermal" aria-pressed="false" style="--c:#ef4444"><span class="sw"><svg class="ic"><use href="#i-flame"/></svg></span>Suhu / Panas</button>
+                <button type="button" class="leg-item" data-f="smoke" aria-pressed="false" style="--c:#64748b"><span class="sw"><svg class="ic"><use href="#i-alert"/></svg></span>Sebaran Asap CO</button>
                 <button type="button" class="leg-item" data-f="edges" aria-pressed="false" style="--c:#8a8579"><span class="sw"><svg class="ic"><use href="#i-route"/></svg></span>Ruas jalan</button>
               </div>
             </div>
@@ -284,10 +289,16 @@
               <div class="card-head" style="margin-bottom:12px">
                 <div><div class="card-title">Riwayat aktivitas <span class="pres-only pres-tag" hidden>Stack LIFO</span></div><div class="card-sub">Tindakan terbaru ada di atas</div></div>
                 {% if can_edit %}
-                <button type="button" class="btn btn-tonal sm" id="btn-undo" onclick="undoLastAction()">
-                  <span class="btn-label"><svg class="ic sm"><use href="#i-undo"/></svg>Batalkan</span>
-                  <span class="btn-state"><span class="spinner st-spin"></span><span class="st-done"><svg class="ic"><use href="#i-check"/></svg></span></span>
-                </button>
+                <div style="display:flex;gap:6px">
+                  <button type="button" class="btn btn-tonal sm" id="btn-undo" onclick="undoLastAction()" title="Ctrl+Z">
+                    <span class="btn-label"><svg class="ic sm"><use href="#i-undo"/></svg>Undo</span>
+                    <span class="btn-state"><span class="spinner st-spin"></span><span class="st-done"><svg class="ic"><use href="#i-check"/></svg></span></span>
+                  </button>
+                  <button type="button" class="btn btn-tonal sm" id="btn-redo" onclick="redoLastAction()" title="Ctrl+Y" disabled>
+                    <span class="btn-label"><svg class="ic sm"><use href="#i-next"/></svg>Redo</span>
+                    <span class="btn-state"><span class="spinner st-spin"></span><span class="st-done"><svg class="ic"><use href="#i-check"/></svg></span></span>
+                  </button>
+                </div>
                 {% endif %}
               </div>
               <div class="search" style="margin-bottom:16px"><svg class="ic"><use href="#i-search"/></svg><input id="stack-search" class="input sm" oninput="loadReports()" placeholder="Cari riwayat" aria-label="Cari riwayat" /></div>
@@ -362,6 +373,46 @@
               </button>
             </div>
             {% endif %}
+          </div>
+        </section>
+
+        <!-- ============ SENSOR IOT VIRTUAL ============ -->
+        <section id="tab-iot" class="tab-panel" hidden>
+          <div class="page-head">
+            <h1>Simulasi Sensor Virtual IoT (ESP32 + LoRa)</h1>
+            <p>Uji deteksi anomali suhu, asap CO, dan kelembapan lahan secara virtual untuk memicu alert otomatis ke antrean laporan.</p>
+          </div>
+          <div class="grid cols-12" style="align-items:start">
+            <div class="span-7 card card-pad stack" style="gap:14px">
+              <div class="card-head" style="margin:0"><div class="card-title">Panel Kontrol ESP32-WROOM-32 · LoRa SX1278</div><span class="badge ok">Virtual Node</span></div>
+              <div class="field"><label for="iot-node">Titik Sensor / Lokasi</label><select id="iot-node" class="select" onchange="updateIotPreview()"></select></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-tonal sm" onclick="applyIotPreset('Normal',29,35,68,54)">Normal / Aman</button>
+                <button type="button" class="btn btn-tonal sm" onclick="applyIotPreset('Siaga',38,95,48,36)">Siaga</button>
+                <button type="button" class="btn btn-tonal sm" onclick="applyIotPreset('Asap Tebal',47,210,32,22)">Asap Tebal</button>
+                <button type="button" class="btn btn-fire sm" onclick="applyIotPreset('Kebakaran Aktif',62,420,18,12)">Kebakaran Aktif</button>
+              </div>
+              <div class="form-grid">
+                <div class="field"><label for="iot-temp">Suhu DHT22 (<span id="iot-temp-v">29</span>°C)</label><input id="iot-temp" type="range" min="20" max="85" value="29" oninput="updateIotPreview()" /></div>
+                <div class="field"><label for="iot-co">Asap CO MQ-2/7 (<span id="iot-co-v">35</span> ppm)</label><input id="iot-co" type="range" min="10" max="600" value="35" oninput="updateIotPreview()" /></div>
+                <div class="field"><label for="iot-hum">Kelembapan Udara (<span id="iot-hum-v">68</span>%)</label><input id="iot-hum" type="range" min="10" max="95" value="68" oninput="updateIotPreview()" /></div>
+                <div class="field"><label for="iot-soil">Kelembapan Tanah (<span id="iot-soil-v">54</span>%)</label><input id="iot-soil" type="range" min="5" max="90" value="54" oninput="updateIotPreview()" /></div>
+              </div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap">
+                <button type="button" class="btn btn-primary" id="btn-iot-send" onclick="submitIotSimulation(false)">
+                  <span class="btn-label">Kirim Telemetri</span>
+                  <span class="btn-state"><span class="spinner st-spin"></span><span class="st-done"><svg class="ic"><use href="#i-check"/></svg></span></span>
+                </button>
+                <button type="button" class="btn btn-fire" id="btn-iot-alert" onclick="submitIotSimulation(true)">
+                  <span class="btn-label">Kirim Alert ke Antrean</span>
+                  <span class="btn-state"><span class="spinner st-spin"></span><span class="st-done"><svg class="ic"><use href="#i-check"/></svg></span></span>
+                </button>
+              </div>
+            </div>
+            <div class="span-5 card card-pad stack" style="gap:10px">
+              <div class="card-title">Pratinjau Payload JSON Telemetri</div>
+              <pre id="iot-json-preview" class="lab-view mono" style="font-size:12px;white-space:pre-wrap;margin:0"></pre>
+            </div>
           </div>
         </section>
 
