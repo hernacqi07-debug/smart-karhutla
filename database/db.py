@@ -3,7 +3,9 @@
 from __future__ import annotations
 import json
 import os
+import socket
 import sqlite3
+import time
 from typing import Any, Optional
 import urllib.error
 import urllib.request
@@ -500,26 +502,55 @@ def _supabase_auth_config() -> Optional[tuple[str, str]]:
 
 
 def _supabase_auth_request(path: str, payload: dict[str, Any], url: str, key: str) -> tuple[int, dict[str, Any]]:
-    """Perform a JSON POST request to Supabase Auth REST API."""
-    req = urllib.request.Request(
-        f"{url}{path}",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "apikey": key,
-            "Authorization": f"Bearer {key}",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return resp.status, json.loads(resp.read().decode("utf-8") or "{}")
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8") or "{}"
+    """Perform a JSON POST request to Supabase Auth REST API with transient DNS retry."""
+    body_bytes = json.dumps(payload).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+    }
+    last_err: Optional[Exception] = None
+    for attempt in range(3):
+        req = urllib.request.Request(f"{url}{path}", data=body_bytes, headers=headers, method="POST")
         try:
-            return exc.code, json.loads(body)
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8") or "{}")
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8") or "{}"
+            try:
+                return exc.code, json.loads(err_body)
+            except json.JSONDecodeError:
+                return exc.code, {"msg": err_body}
+        except (urllib.error.URLError, OSError) as exc:
+            last_err = exc
+            time.sleep(0.15 * (attempt + 1))
+
+    # Fallback: resolve IPv4 explicitly in case AF_UNSPEC getaddrinfo hits EBUSY in serverless runtime
+    try:
+        from urllib.parse import urlparse
+        import http.client
+        import ssl
+
+        parsed = urlparse(url)
+        host = parsed.hostname or ""
+        port = parsed.port or 443
+        ip_addr = socket.gethostbyname(host)
+        raw_sock = socket.create_connection((ip_addr, port), timeout=10)
+        ssl_sock = ssl.create_default_context().wrap_socket(raw_sock, server_hostname=host)
+        conn = http.client.HTTPSConnection(host, port=port, timeout=10)
+        conn.sock = ssl_sock
+        conn.request("POST", path, body=body_bytes, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8") or "{}"
+        conn.close()
+        try:
+            return resp.status, json.loads(raw)
         except json.JSONDecodeError:
-            return exc.code, {"msg": body}
+            return resp.status, {"msg": raw}
+    except Exception as exc:
+        last_err = exc
+
+    return 503, {"msg": f"Gagal terhubung ke layanan autentikasi: {last_err}"}
 
 
 def authenticate_user(username: str, password: str, db_path: str = DEFAULT_DB_PATH) -> Optional[dict[str, Any]]:
