@@ -12,7 +12,7 @@ let treeSeeded = false;
 const CAN_EDIT = USER_ROLE === "admin" || USER_ROLE === "relawan";
 
 async function apiFetch(url, options = {}) {
-  const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...options });
+  const res = await fetch(url, { cache: "no-store", headers: { "Content-Type": "application/json" }, ...options });
   let data = {};
   try { data = await res.json(); } catch (e) { /* respons bukan JSON */ }
   if (res.status === 401) { location.href = "/login"; throw new Error("Sesi berakhir, silakan masuk lagi."); }
@@ -119,7 +119,7 @@ function statusBadge(s) {
   return `<span class="badge ${c}">${esc(t)}</span>`;
 }
 function reportCard(r, front, i) {
-  return `<article class="card report ${front ? "front" : ""} reveal" data-sev="${esc(r.severity)}" style="--i:${i}">
+  return `<article id="report-card-${Number(r.id)}" class="card report ${front ? "front" : ""} reveal" data-sev="${esc(r.severity)}" style="--i:${i}">
     <div class="report-top"><div style="min-width:0"><h4>${esc(r.location_name)}</h4><div class="muted" style="font-size:13px">${esc(r.province)}</div></div>
       <span class="badge" data-sev="${esc(r.severity)}"><span class="sdot"></span>${esc(r.severity)}</span></div>
     <p>${esc(r.description)}</p>
@@ -134,8 +134,9 @@ function reportCard(r, front, i) {
 }
 const actionIcon = { ENQUEUE_REPORT: "i-flag", DEQUEUE_VERIFY: "i-check", TOGGLE_EDGE: "i-route", ADD_REGION: "i-tree", INIT: "i-info" };
 
-async function loadReports() {
+async function loadReports(btn) {
   try {
+    if (btn) btnState(btn, "loading");
     const qv = document.getElementById("queue-search").value || "", sv = document.getElementById("stack-search").value || "";
     const [q, s] = await Promise.all([apiFetch(`/api/reports?q=${encodeURIComponent(reportView === "queue" ? qv : "")}`), apiFetch(`/api/stack?q=${encodeURIComponent(sv)}`)]);
     let list;
@@ -151,7 +152,25 @@ async function loadReports() {
       : `<div class="empty"><svg class="ic"><use href="#i-clock"/></svg><span>Belum ada aktivitas.</span></div>`;
     const c = document.getElementById("nav-count"); c.textContent = q.queue_size; c.hidden = !q.queue_size;
     const redoBtn = document.getElementById("btn-redo"); if (redoBtn) redoBtn.disabled = !(s.redo_size > 0);
-  } catch (err) { showToast(err.message, true); }
+    if (btn) btnState(btn, "done");
+  } catch (err) { if (btn) btnState(btn, null); showToast(err.message, true); }
+}
+async function openReportById(id) {
+  reportView = "all";
+  const seg = document.getElementById("report-seg");
+  if (seg) Seg.select(seg, "all");
+  const qs = document.getElementById("queue-search");
+  if (qs) qs.value = "";
+  switchTab("reports");
+  await loadReports();
+  const card = document.getElementById(`report-card-${Number(id)}`);
+  if (card) {
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.classList.add("highlight");
+    setTimeout(() => card.classList.remove("highlight"), 2400);
+  } else {
+    showToast("Laporan tidak ditemukan.", "info");
+  }
 }
 async function processNextReport() {
   const btn = document.getElementById("btn-verify");
@@ -238,14 +257,16 @@ function goToMapReport() {
 }
 
 /* ---------- 5. Patroli ---------- */
-async function loadPatrols() {
+async function loadPatrols(btn) {
   try {
+    if (btn) btnState(btn, "loading");
     const kw = encodeURIComponent(document.getElementById("patrol-search").value || "");
     const data = await apiFetch(`/api/patrols?q=${kw}`);
     const clk = document.getElementById("patrol-clock");
     if (clk && data.server_time_wib) clk.textContent = `Real-time · ${data.server_time_wib}`;
     if (!data.items.length) {
       document.getElementById("patrol-list").innerHTML = '<div class="empty" style="grid-column:1/-1"><svg class="ic"><use href="#i-shield"/></svg><b>Belum ada jadwal</b><span>Tambahkan unit patroli pertama.</span></div>';
+      if (btn) btnState(btn, "done");
       return;
     }
     const groups = new Map();
@@ -280,13 +301,16 @@ async function loadPatrols() {
       }).join("");
     }
     document.getElementById("patrol-list").innerHTML = html;
-  } catch (err) { showToast(err.message, true); }
+    if (btn) btnState(btn, "done");
+  } catch (err) { if (btn) btnState(btn, null); showToast(err.message, true); }
 }
 async function addPatrol() {
   const btn = document.getElementById("btn-addpat");
   try {
     btnState(btn, "loading");
-    const payload = { unit_name: document.getElementById("pat-unit").value, area_target: document.getElementById("pat-area").value, schedule_time: document.getElementById("pat-time").value,
+    const tStart = document.getElementById("pat-time-start")?.value || "08:00";
+    const tEnd = document.getElementById("pat-time-end")?.value || "14:00";
+    const payload = { unit_name: document.getElementById("pat-unit").value, area_target: document.getElementById("pat-area").value, schedule_time: `${tStart} - ${tEnd} WIB`,
       equipment: document.getElementById("pat-equip").value, position: document.getElementById("pat-pos").value };
     const res = await apiFetch("/api/patrols", { method: "POST", body: JSON.stringify(payload) });
     btnState(btn, "done"); showToast(res.message);
@@ -411,7 +435,5 @@ async function submitIotSimulation(forceAlert) {
   setInterval(() => {
     if (document.hidden) return;
     refreshBadges();
-    if (currentTab === "reports") loadReports();
-    else if (currentTab === "patrol") loadPatrols();
-  }, 8000);
+  }, 15000);
 })();

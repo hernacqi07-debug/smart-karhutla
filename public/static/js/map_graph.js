@@ -173,20 +173,47 @@ function renderEdgeList() {
     return `<div class="edge-row ${open ? "" : "blocked"}">
       <div style="min-width:0"><b>${esc(e.src)} ↔ ${esc(e.dst)}</b>${cutBadge}<small>${esc(nodeName[e.src] || "")} · ${esc(nodeName[e.dst] || "")} · ${esc(e.distance_km)} km</small></div>
       ${canEdit
-        ? `<button type="button" class="switch sm" role="switch" aria-checked="${open}" aria-label="Ruas ${esc(e.src)} ke ${esc(e.dst)} terbuka" onclick="toggleEdge('${esc(e.src)}','${esc(e.dst)}','${open ? "blocked" : "open"}')"></button>`
+        ? `<button type="button" class="switch sm" role="switch" aria-checked="${open}" aria-label="Ruas ${esc(e.src)} ke ${esc(e.dst)} terbuka" onclick="toggleEdge('${esc(e.src)}','${esc(e.dst)}','${open ? "blocked" : "open"}',this)"></button>`
         : `<span class="badge ${open ? "ok" : ""}" ${open ? "" : 'data-sev="Kritis"'}>${open ? "Terbuka" : "Tertutup"}</span>`}
     </div>`;
   }).join("");
 }
 
-async function toggleEdge(src, dst, status) {
+async function toggleEdge(src, dst, status, btn) {
+  const prevStatus = status === "blocked" ? "open" : "blocked";
+  const edge = graphData.edges.find((e) => (e.src === src && e.dst === dst) || (e.src === dst && e.dst === src));
+  if (edge) edge.status = status;
+  if (btn) {
+    btn.setAttribute("aria-checked", status === "open");
+    btn.setAttribute("onclick", `toggleEdge('${esc(src)}','${esc(dst)}','${status === "open" ? "blocked" : "open"}',this)`);
+    const row = btn.closest(".edge-row");
+    if (row) row.classList.toggle("blocked", status !== "open");
+  }
+  renderEdgeOverlay();
+  renderSchematic();
   try {
     const res = await apiFetch("/api/graph/edge/toggle", { method: "POST", body: JSON.stringify({ src, dst, status }) });
     showToast(res.message);
-    const had = highlightedPath.length > 1;
-    await loadMap();
-    if (had) await findRoute(true);
-  } catch (err) { showToast(err.message, true); loadMap(); }
+    if (highlightedPath.length > 1) findRoute(true);
+    apiFetch("/api/graph").then((g) => { graphData = g; renderEdgeList(); }).catch(() => {});
+  } catch (err) {
+    if (edge) edge.status = prevStatus;
+    renderEdgeList();
+    renderEdgeOverlay();
+    renderSchematic();
+    showToast(err.message, true);
+  }
+}
+
+function renderEdgeOverlay() {
+  if (!map || !edgeLayer) return;
+  edgeLayer.clearLayers();
+  if (!filters.edges) return;
+  const nm = Object.fromEntries(graphData.nodes.map((n) => [n.id, n]));
+  graphData.edges.forEach((e) => {
+    const a = nm[e.src], b = nm[e.dst]; if (!a || !b) return;
+    L.polyline([[a.lat, a.lng], [b.lat, b.lng]], { className: e.status === "open" ? "edge-open" : "edge-blocked", weight: 2, interactive: false }).addTo(edgeLayer);
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -284,17 +311,25 @@ function renderSchematic() {
   for (let lng = 95; lng <= 140; lng += 5) { const [x] = projectSvg(0, lng); h += `<line x1="${x}" y1="30" x2="${x}" y2="390"/><text x="${x}" y="404" text-anchor="middle">${lng}°BT</text>`; }
   for (let lat = 5; lat >= -10; lat -= 5) { const [, y] = projectSvg(lat, 100); h += `<line x1="30" y1="${y}" x2="670" y2="${y}"/><text x="20" y="${y + 3}" text-anchor="end">${lat < 0 ? -lat + "°LS" : lat + "°LU"}</text>`; }
   h += "</g>";
-  [["Sumatera", 3.8, 99], ["Kalimantan", 3.6, 113], ["Sulawesi", 3.2, 121.5], ["Papua", -3.6, 136], ["Nusa Tenggara", -10.4, 118]].forEach(([t, la, lo]) => {
+  [["Sumatera", 3.8, 99], ["Jawa", -7.2, 110], ["Kalimantan", 3.6, 113], ["Sulawesi", 3.2, 121.5], ["Papua", -3.6, 136], ["Nusa Tenggara", -10.4, 118]].forEach(([t, la, lo]) => {
     const [x, y] = projectSvg(la, lo); h += `<text class="sv-isle" x="${x}" y="${y}" text-anchor="middle">${t}</text>`;
   });
   const nm = Object.fromEntries(graphData.nodes.map((n) => [n.id, n]));
   graphData.edges.forEach((e) => {
     const a = nm[e.src], b = nm[e.dst]; if (!a || !b) return;
     const onPath = isEdgeInPath(e.src, e.dst, highlightedPath);
-    if (!onPath && !filters.edges && e.status === "open") return;
     const [x1, y1] = projectSvg(a.lat, a.lng), [x2, y2] = projectSvg(b.lat, b.lng);
     h += `<line class="sv-edge ${e.status === "blocked" ? "blocked" : ""} ${onPath ? "route" : ""}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
   });
+  if (filters.reports) {
+    const sevColors = { Rendah: "var(--sev-rendah)", Sedang: "var(--sev-sedang)", Tinggi: "var(--sev-tinggi)", Kritis: "var(--sev-kritis)" };
+    reportsData.forEach((r) => {
+      if (r.lat == null || r.lng == null) return;
+      const [x, y] = projectSvg(r.lat, r.lng);
+      h += `<g class="sv-report" data-rid="${Number(r.id)}" tabindex="0" role="button" aria-label="${esc(r.location_name)}"><title>${esc(r.location_name)} (${esc(r.severity)})</title>
+        <circle cx="${x}" cy="${y}" r="6.5" fill="${sevColors[r.severity] || "var(--sev-sedang)"}"/></g>`;
+    });
+  }
   const colors = { posko: "#3b3833", water: "var(--water)", hotspot: "var(--ember)", evacuation: "#3a8a5d" };
   graphData.nodes.forEach((n) => {
     if (!filters[n.node_type]) return;
@@ -307,6 +342,11 @@ function renderSchematic() {
   svg.innerHTML = h;
   svg.querySelectorAll(".sv-node").forEach((g) => {
     const open = () => { const n = nodeById(g.dataset.id); if (n) openPlace("node", n, null); };
+    g.addEventListener("click", open);
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+  });
+  svg.querySelectorAll(".sv-report").forEach((g) => {
+    const open = () => { const r = reportsData.find((x) => x.id === Number(g.dataset.rid)); if (r) openPlace("report", r, null); };
     g.addEventListener("click", open);
     g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
   });
@@ -339,7 +379,10 @@ function showCard(id) {
     if (on && !(k === "route" && isMobile() && !routeUserOpened)) el.classList.remove("peek");
     el.style.transform = "";
   });
+  const pill = document.getElementById("btn-show-route");
+  if (pill) pill.hidden = Boolean(id) || reportMode;
 }
+function hideRouteCard() { showCard(null); }
 function openRoutePanel() {
   routeUserOpened = true;
   switchTab("map");
@@ -367,7 +410,7 @@ function openPlace(kind, data, marker) {
           <span class="badge ${data.status === "verified" ? "ok" : "line"}">${esc(stat)}</span></div>
         <span class="coord"><svg class="ic sm"><use href="#i-pin"/></svg>${data.lat != null ? esc(fmtCoord(data.lat, data.lng)) : "-"}</span>
         <div style="display:flex;gap:8px"><button type="button" class="btn btn-tonal sm" style="flex:1" onclick="zoomToReport(${Number(data.id)})"><span class="btn-label"><svg class="ic sm"><use href="#i-crosshair"/></svg>Perbesar</span></button>
-          <button type="button" class="btn btn-pine-tonal sm" style="flex:1" onclick="switchTab('reports')"><span class="btn-label">Buka laporan</span></button></div>
+          <button type="button" class="btn btn-pine-tonal sm" style="flex:1" onclick="openReportById(${Number(data.id)})"><span class="btn-label">Buka laporan</span></button></div>
       </div>`;
   } else {
     const t = NODE_META[data.node_type] || NODE_META.posko;
@@ -535,6 +578,19 @@ function buildRegionChips() {
     if (mapMode !== "leaflet") setMapMode("leaflet");
     ensureMap(); fitRegion(v); setActiveRegionChip(v.id);
   }));
+  box.addEventListener("scroll", updateChipArrows, { passive: true });
+  window.addEventListener("resize", updateChipArrows);
+  requestAnimationFrame(updateChipArrows);
+}
+function scrollRegionChips(dir) {
+  const box = $m("#region-chips"); if (!box) return;
+  box.scrollBy({ left: dir * 180, behavior: "smooth" });
+}
+function updateChipArrows() {
+  const box = $m("#region-chips"), prev = $m("#chips-prev"), next = $m("#chips-next");
+  if (!box || !prev || !next) return;
+  prev.disabled = box.scrollLeft <= 2;
+  next.disabled = box.scrollLeft + box.clientWidth >= box.scrollWidth - 2;
 }
 function setActiveRegionChip(id) { document.querySelectorAll("#region-chips .chip").forEach((c) => c.setAttribute("aria-pressed", c.dataset.id === id)); }
 

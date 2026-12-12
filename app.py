@@ -11,7 +11,7 @@ from typing import Any, Callable
 from flask import Flask, has_request_context, jsonify, redirect, render_template, request, session, url_for
 
 from database.db import DEFAULT_DB_PATH, authenticate_user, create_user, get_connection, init_db
-from database.geo import INDONESIA_BOUNDS, PROVINCE_NAMES, _haversine_km, nearest_province, parse_coordinates, provinces_payload
+from database.geo import INDONESIA_BOUNDS, PROVINCE_NAMES, PROVINCES, _haversine_km, nearest_province, parse_coordinates, provinces_payload
 from structures import (
     ActivityStack,
     GraphNode,
@@ -74,6 +74,17 @@ def _is_schedule_active_wib(schedule_time: str, now_wib: datetime | None = None)
     if start_min <= end_min:
         return start_min <= cur_min < end_min
     return cur_min >= start_min or cur_min < end_min
+
+
+_PROVINCE_GROUP_MAP: dict[str, str] = {name: group for name, _, _, group in PROVINCES}
+_GROUP_NODE_NAMES: dict[str, str] = {
+    "Sumatera": "Pulau Sumatera",
+    "Jawa": "Pulau Jawa",
+    "Bali & Nusa Tenggara": "Bali & Nusa Tenggara",
+    "Kalimantan": "Pulau Kalimantan",
+    "Sulawesi": "Pulau Sulawesi",
+    "Maluku & Papua": "Pulau Papua",
+}
 
 
 class KarhutlaEngine:
@@ -156,6 +167,64 @@ class KarhutlaEngine:
                 )
             for row in conn.execute("SELECT * FROM graph_edges"):
                 self.road_graph.add_edge(row["src"], row["dst"], float(row["distance_km"]), row["status"])
+
+            # Ensure provinces from existing reports exist in regions tree
+            report_provs = [
+                r["province"]
+                for r in conn.execute("SELECT DISTINCT province FROM reports WHERE province IS NOT NULL AND province != ''")
+            ]
+        finally:
+            conn.close()
+
+        for prov in report_provs:
+            self.ensure_province_in_tree(prov)
+
+    def ensure_province_in_tree(self, province_name: str, status: str = "Waspada") -> RegionNode | None:
+        """Ensure the island group and province node exist in DB and RegionTree."""
+        prov = (province_name or "").strip()
+        if not prov or prov not in PROVINCE_NAMES:
+            return None
+        all_nodes = self.region_tree.traverse_preorder_recursive()
+        existing = next((n for n in all_nodes if n["name"].lower() == prov.lower() and n["level"] == "Provinsi"), None)
+        if existing:
+            return self.region_tree.find_by_id_recursive(existing["id"])
+
+        group = _PROVINCE_GROUP_MAP.get(prov, "Kalimantan")
+        island_name = _GROUP_NODE_NAMES.get(group, f"Pulau {group}")
+        island = next(
+            (
+                n
+                for n in all_nodes
+                if n["level"] == "Pulau" and (n["name"].lower() == island_name.lower() or group.lower() in n["name"].lower())
+            ),
+            None,
+        )
+
+        conn = get_connection(self.db_path)
+        try:
+            if island is None:
+                root_id = self.region_tree.root.id if self.region_tree.root else 1
+                cur = conn.execute(
+                    "INSERT INTO regions (name, level, burned_area_ha, hotspot_count, status, parent_id) "
+                    "VALUES (?, 'Pulau', 0.0, 0, 'Waspada', ?)",
+                    (island_name, root_id),
+                )
+                conn.commit()
+                island_node = RegionNode(cur.lastrowid, island_name, "Pulau", 0.0, 0, "Waspada", root_id)
+                self.region_tree.insert(root_id, island_node)
+                island_id = island_node.id
+            else:
+                island_id = island["id"]
+
+            cur = conn.execute(
+                "INSERT INTO regions (name, level, burned_area_ha, hotspot_count, status, parent_id) "
+                "VALUES (?, 'Provinsi', 0.0, 1, ?, ?)",
+                (prov, status, island_id),
+            )
+            conn.commit()
+            prov_node = RegionNode(cur.lastrowid, prov, "Provinsi", 0.0, 1, status, island_id)
+            self.region_tree.insert(island_id, prov_node)
+            return prov_node
         finally:
             conn.close()
 
@@ -409,6 +478,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
             conn.close()
 
         engine.report_queue.enqueue(report)
+        engine.ensure_province_in_tree(province, status="Waspada" if severity in ("Rendah", "Sedang") else severity)
         engine.push_activity(
             user["username"],
             "ENQUEUE_REPORT",
@@ -456,7 +526,17 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     def api_verify_report_by_id(report_id: int) -> Any:
         report = engine.report_queue.remove_by_id(report_id)
         if report is None:
-            return jsonify({"error": "Laporan tidak ditemukan di antrean."}), 404
+            conn = get_connection(db_path)
+            try:
+                row = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+            finally:
+                conn.close()
+            if row is None:
+                return jsonify({"error": "Laporan tidak ditemukan."}), 404
+            row_dict = _serialize_row(row)
+            if row_dict.get("status") != "queued":
+                return jsonify({"error": f"Laporan #{report_id} sudah berstatus {row_dict.get('status')}."}), 400
+            report = row_dict
         _complete_report_verification(report, session["user"], "Verifikasi laporan")
         return jsonify({"message": f"Laporan #{report_id} berhasil diverifikasi.", "report": report})
 
@@ -619,7 +699,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
                 (unit_name, area_target, schedule_time, personnel_count, equipment),
             )
             conn.commit()
-            patrol = dict(conn.execute("SELECT * FROM patrols WHERE id = ?", (cur.lastrowid,)).fetchone())
+            patrol = _serialize_row(conn.execute("SELECT * FROM patrols WHERE id = ?", (cur.lastrowid,)).fetchone())
         finally:
             conn.close()
 
@@ -678,8 +758,11 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
         parent_id = int(data.get("parent_id") or 1)
         name = (data.get("name") or "").strip()
         level = (data.get("level") or "Titik Api").strip()
-        burned_area_ha = float(data.get("burned_area_ha") or 0.0)
-        hotspot_count = int(data.get("hotspot_count") or 1)
+        try:
+            burned_area_ha = float(data.get("burned_area_ha") if data.get("burned_area_ha") not in (None, "") else 0.0)
+            hotspot_count = int(data.get("hotspot_count") if data.get("hotspot_count") not in (None, "") else 1)
+        except (TypeError, ValueError):
+            return jsonify({"error": "Luas terbakar dan jumlah titik api harus berupa angka."}), 400
         status = (data.get("status") or "Waspada").strip()
 
         if not name:
@@ -714,7 +797,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     @role_required("admin")
     def api_delete_region(region_id: int) -> Any:
         if region_id == 1:
-            return jsonify({"error": "Root (Pulau Kalimantan) tidak dapat dihapus."}), 400
+            return jsonify({"error": "Root (Indonesia) tidak dapat dihapus."}), 400
         ok = engine.region_tree.delete(region_id)
         if not ok:
             return jsonify({"error": "Simpul wilayah tidak ditemukan."}), 404
@@ -855,6 +938,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
             finally:
                 conn.close()
             engine.report_queue.enqueue(report)
+            engine.ensure_province_in_tree(province, status="Waspada" if severity in ("Rendah", "Sedang") else severity)
             engine.push_activity(
                 session["user"]["username"],
                 "ENQUEUE_REPORT",
