@@ -108,29 +108,57 @@ class KarhutlaEngine:
         self.reset_lab()
         self.reload_from_db()
 
-    def reload_from_db(self) -> None:
-        """Load persistent SQLite state into all 6 data structures."""
-        conn = get_connection(self.db_path)
+    def sync_queue(self, conn: Any | None = None) -> None:
+        own = conn is None
+        if own:
+            conn = get_connection(self.db_path)
         try:
-            # 1. Queue: queued reports ordered FIFO by id
             self.report_queue.clear()
             for row in conn.execute("SELECT * FROM reports WHERE status = 'queued' ORDER BY id ASC"):
                 self.report_queue.enqueue(_serialize_row(row))
+        finally:
+            if own:
+                conn.close()
 
-            # 2. Stack: activity logs ordered oldest->newest so newest sits on top
+    def sync_stack(self, conn: Any | None = None) -> None:
+        own = conn is None
+        if own:
+            conn = get_connection(self.db_path)
+        try:
             self.activity_stack.clear()
-            self.redo_stack.clear()
             for row in conn.execute("SELECT * FROM activity_logs ORDER BY id ASC"):
                 item = _serialize_row(row)
                 item["undo_payload"] = json.loads(item["undo_payload"])
                 self.activity_stack.push(item)
+        finally:
+            if own:
+                conn.close()
 
-            # 3. Linked List: patrol units
+    def sync_patrols(self, conn: Any | None = None) -> None:
+        own = conn is None
+        if own:
+            conn = get_connection(self.db_path)
+        try:
+            cur_item = self.patrol_list.current_patrol()
+            cur_id = cur_item.get("id") if cur_item else None
             self.patrol_list.clear()
             for row in conn.execute("SELECT * FROM patrols ORDER BY id ASC"):
                 self.patrol_list.insert_last(_serialize_row(row))
+            if cur_id is not None and self.patrol_list.size() > 0:
+                for _ in range(self.patrol_list.size()):
+                    c = self.patrol_list.current_patrol()
+                    if c and c.get("id") == cur_id:
+                        break
+                    self.patrol_list.next_repeat()
+        finally:
+            if own:
+                conn.close()
 
-            # 4. Tree: hierarchical regions
+    def sync_regions(self, conn: Any | None = None) -> None:
+        own = conn is None
+        if own:
+            conn = get_connection(self.db_path)
+        try:
             self.region_tree.clear()
             rows = conn.execute("SELECT * FROM regions ORDER BY id ASC").fetchall()
             nodes_by_id: dict[int, RegionNode] = {}
@@ -150,8 +178,15 @@ class KarhutlaEngine:
                     self.region_tree.set_root(node)
                 elif node.parent_id in nodes_by_id:
                     nodes_by_id[node.parent_id].children.append(node)
+        finally:
+            if own:
+                conn.close()
 
-            # 5. Graph: nodes & edges
+    def sync_graph(self, conn: Any | None = None) -> None:
+        own = conn is None
+        if own:
+            conn = get_connection(self.db_path)
+        try:
             self.road_graph.clear()
             for row in conn.execute("SELECT * FROM graph_nodes"):
                 self.road_graph.add_node(
@@ -167,6 +202,20 @@ class KarhutlaEngine:
                 )
             for row in conn.execute("SELECT * FROM graph_edges"):
                 self.road_graph.add_edge(row["src"], row["dst"], float(row["distance_km"]), row["status"])
+        finally:
+            if own:
+                conn.close()
+
+    def reload_from_db(self) -> None:
+        """Load persistent SQLite/Postgres state into all 6 data structures."""
+        conn = get_connection(self.db_path)
+        try:
+            self.sync_queue(conn)
+            self.sync_stack(conn)
+            self.redo_stack.clear()
+            self.sync_patrols(conn)
+            self.sync_regions(conn)
+            self.sync_graph(conn)
 
             # Ensure provinces from existing reports exist in regions tree
             report_provs = [
@@ -374,11 +423,19 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     def api_overview() -> Any:
         conn = get_connection(db_path)
         try:
-            all_reports = [dict(r) for r in conn.execute("SELECT * FROM reports ORDER BY id DESC").fetchall()]
+            engine.sync_regions(conn)
+            engine.sync_patrols(conn)
+            engine.sync_stack(conn)
+            all_reports = [_serialize_row(r) for r in conn.execute("SELECT * FROM reports ORDER BY id DESC").fetchall()]
             verified_count = sum(1 for r in all_reports if r["status"] == "verified")
             resolved_count = sum(1 for r in all_reports if r["status"] == "resolved")
         finally:
             conn.close()
+
+        engine.report_queue.clear()
+        for r in reversed(all_reports):
+            if r["status"] == "queued":
+                engine.report_queue.enqueue(dict(r))
 
         return jsonify(
             {
@@ -415,6 +472,10 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
             all_reports = [_serialize_row(r) for r in conn.execute("SELECT * FROM reports ORDER BY id DESC").fetchall()]
         finally:
             conn.close()
+        engine.report_queue.clear()
+        for r in reversed(all_reports):
+            if r["status"] == "queued":
+                engine.report_queue.enqueue(dict(r))
         queued = engine.report_queue.search(keyword) if keyword else engine.report_queue.display()
         for r in queued:
             r["recommended_posko"] = _recommend_nearest_posko(r)
@@ -569,6 +630,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     @app.route("/api/stack", methods=["GET"])
     @login_required
     def api_get_stack() -> Any:
+        engine.sync_stack()
         keyword = request.args.get("q", "")
         items = engine.activity_stack.search(keyword) if keyword else engine.activity_stack.display()
         return jsonify({"items": items, "size": engine.activity_stack.size(), "redo_size": _redo_size()})
@@ -656,6 +718,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     @app.route("/api/patrols", methods=["GET"])
     @login_required
     def api_get_patrols() -> Any:
+        engine.sync_patrols()
         keyword = request.args.get("q", "")
         raw_items = engine.patrol_list.search(keyword) if keyword else engine.patrol_list.display()
         now_wib = datetime.now(timezone(timedelta(hours=7)))
@@ -738,6 +801,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     @app.route("/api/regions", methods=["GET"])
     @login_required
     def api_get_regions() -> Any:
+        engine.sync_regions()
         keyword = request.args.get("q", "")
         return jsonify(
             {
@@ -813,6 +877,7 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     @app.route("/api/graph", methods=["GET"])
     @login_required
     def api_get_graph() -> Any:
+        engine.sync_graph()
         return jsonify(engine.road_graph.display())
 
     def _best_intermediate_water(start_id: str, hotspot_id: str) -> str | None:

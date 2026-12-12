@@ -107,7 +107,9 @@
   /* ---------- Waktu relatif (SQLite menyimpan UTC) ---------- */
   window.timeAgo = function (s) {
     if (!s) return "";
-    var d = new Date(String(s).replace(" ", "T") + "Z"), diff = (Date.now() - d.getTime()) / 1000;
+    var str = String(s).trim().replace(" ", "T");
+    if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(str)) str += "Z";
+    var d = new Date(str), diff = (Date.now() - d.getTime()) / 1000;
     if (isNaN(diff)) return "";
     if (diff < 45) return "Baru saja";
     if (diff < 3600) return Math.round(diff / 60) + " menit lalu";
