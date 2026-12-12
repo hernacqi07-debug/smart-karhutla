@@ -405,7 +405,7 @@ function openPlace(kind, data, marker) {
         <h3 style="margin-top:9px">${esc(data.location_name)}</h3><p>${esc(data.province)}</p></div>
         <button type="button" class="icon-btn" onclick="closePlace()" aria-label="Tutup"><svg class="ic sm"><use href="#i-x"/></svg></button></div>
       <div class="fc-body scroll">
-        <p class="muted" style="font-size:14px;line-height:1.5">${esc(data.description)}</p>
+        <p class="muted place-desc" style="font-size:14px;line-height:1.5">${typeof formatReportDesc === "function" ? formatReportDesc(data.description) : esc(data.description)}</p>
         <div class="report-meta"><span><svg class="ic"><use href="#i-user"/></svg>${esc(data.reporter_name)}</span><span><svg class="ic"><use href="#i-clock"/></svg>${esc(timeAgo(data.created_at))}</span>
           <span class="badge ${data.status === "verified" ? "ok" : "line"}">${esc(stat)}</span></div>
         <span class="coord"><svg class="ic sm"><use href="#i-pin"/></svg>${data.lat != null ? esc(fmtCoord(data.lat, data.lng)) : "-"}</span>
@@ -738,7 +738,10 @@ async function onDraftMoved(latlng, initial) {
   if (!draft) return;
   draft.lat = latlng.lat; draft.lng = latlng.lng;
   const c = document.getElementById("rp-coord"); if (c) c.textContent = fmtCoord(draft.lat, draft.lng);
-  if (!draft.provRefined) { draft.province = nearestProvince(draft.lat, draft.lng); const ps = document.getElementById("rp-prov"); if (ps) ps.value = draft.province; }
+  draft.provRefined = false;
+  draft.province = nearestProvince(draft.lat, draft.lng);
+  const ps = document.getElementById("rp-prov"); if (ps) ps.value = draft.province;
+  const h = document.getElementById("rp-prov-hint"); if (h) h.textContent = "otomatis dari titik peta";
   const geo = document.getElementById("rp-geo");
   if (geo) geo.innerHTML = '<div class="place-skel"></div>';
   const token = ++geoToken;
@@ -766,14 +769,14 @@ function buildReportSheet() {
         <div id="rp-geo" style="min-height:22px"><div class="place-skel"></div></div>
         <span class="coord mono" style="align-self:flex-start" id="rp-coord"></span>
       </div>
-      <div class="field"><label for="rp-name">Nama lokasi</label><input id="rp-name" class="input" placeholder="mis. Desa Tumbang Nusa" autocomplete="off" /></div>
-      <div class="field"><label for="rp-prov">Provinsi <span id="rp-prov-hint" class="faint" style="font-weight:500">perkiraan dari titik</span></label><select id="rp-prov" class="select">${opts}</select></div>
+      <div class="field"><label for="rp-name">Nama lokasi</label><input id="rp-name" class="input" maxlength="120" placeholder="mis. Desa Tumbang Nusa" autocomplete="off" /></div>
+      <div class="field"><label for="rp-prov">Provinsi <span id="rp-prov-hint" class="faint" style="font-weight:500">otomatis dari titik peta</span></label><select id="rp-prov" class="select" disabled aria-readonly="true">${opts}</select></div>
       <div class="field"><span class="label">Tingkat keparahan</span>
         <div class="seg full sev-seg" id="rp-sev" role="group" aria-label="Tingkat keparahan"><span class="seg-thumb"></span>
           ${SEVERITIES.map((s) => `<button type="button" data-v="${s}" class="${s === "Sedang" ? "is-active" : ""}"><span class="sdot"></span>${s}</button>`).join("")}</div></div>
       <div class="field"><span class="label">Yang terlihat</span>
         <div class="chips" id="rp-tags">${QUICK_TAGS.map((t) => `<button type="button" class="chip" aria-pressed="false" data-t="${esc(t)}">${esc(t)}</button>`).join("")}</div></div>
-      <div class="field"><label for="rp-desc">Keterangan tambahan</label><textarea id="rp-desc" class="textarea" rows="3" placeholder="Arah angin, jarak dari jalan, kondisi sekitar"></textarea></div>
+      <div class="field"><label for="rp-desc" style="display:flex;justify-content:space-between;align-items:center"><span>Keterangan tambahan</span><span id="rp-desc-count" class="faint" style="font-weight:500">0 / 300</span></label><textarea id="rp-desc" class="textarea" rows="3" maxlength="300" placeholder="Arah angin, jarak dari jalan, kondisi sekitar"></textarea></div>
     </div>
     <div class="fc-foot">
       <div class="field-error" id="rp-err" hidden></div>
@@ -788,8 +791,12 @@ function buildReportSheet() {
     on ? draft.tags.add(c.dataset.t) : draft.tags.delete(c.dataset.t);
   }));
   $m("#rp-name").addEventListener("input", (e) => { draft.name = e.target.value; draft.nameTouched = true; });
-  $m("#rp-prov").addEventListener("change", (e) => { draft.province = e.target.value; draft.provRefined = true; $m("#rp-prov-hint").textContent = "dipilih manual"; });
-  $m("#rp-desc").addEventListener("input", (e) => { draft.desc = e.target.value; $m("#rp-err").hidden = true; });
+  $m("#rp-desc").addEventListener("input", (e) => {
+    draft.desc = e.target.value.slice(0, 300);
+    const cnt = document.getElementById("rp-desc-count");
+    if (cnt) cnt.textContent = `${draft.desc.length} / 300`;
+    $m("#rp-err").hidden = true;
+  });
   $m("#rp-prov").value = draft.province;
   requestAnimationFrame(() => Seg.sync(sev, false));
 }
@@ -798,7 +805,7 @@ async function submitDraft() {
   if (!draft) return;
   const err = $m("#rp-err"), btn = $m("#rp-submit");
   const tags = [...draft.tags];
-  const description = [draft.desc.trim(), tags.length ? `Terlihat: ${tags.join(", ").toLowerCase()}.` : ""].filter(Boolean).join(" ");
+  const description = [draft.desc.trim(), tags.length ? `Terlihat: ${tags.join(", ").toLowerCase()}.` : ""].filter(Boolean).join("\n");
   if (!description) {
     err.innerHTML = '<svg class="ic sm"><use href="#i-alert"/></svg>Pilih yang terlihat atau tulis keterangan singkat.'; err.hidden = false;
     err.style.animation = "none"; void err.offsetWidth; err.style.animation = "shake .5s var(--ease-out)"; return;

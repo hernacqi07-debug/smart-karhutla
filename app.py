@@ -499,10 +499,10 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     @login_required
     def api_submit_report() -> Any:
         data = request.get_json(silent=True) or {}
-        location_name = (data.get("location_name") or "").strip()
+        location_name = (data.get("location_name") or "").strip()[:120]
         province = (data.get("province") or "").strip()
         severity = (data.get("severity") or "Sedang").strip()
-        description = (data.get("description") or "").strip()
+        description = (data.get("description") or "").strip()[:400]
 
         try:
             coords = parse_coordinates(data.get("lat"), data.get("lng"))

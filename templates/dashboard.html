@@ -344,7 +344,7 @@
               <div class="card card-pad stack" style="gap:12px">
                 <div class="card-title">Tambah wilayah</div>
                 <div class="field"><label for="reg-parent">Induk wilayah</label><select id="reg-parent" class="select"></select></div>
-                <div class="field"><label for="reg-name">Nama wilayah / titik</label><input id="reg-name" class="input" placeholder="mis. Pulau Jawa atau Kab. Garut" /></div>
+                <div class="field"><label for="reg-name">Nama wilayah / titik</label><input id="reg-name" class="input" maxlength="100" placeholder="mis. Pulau Jawa atau Kab. Garut" /></div>
                 <div class="form-grid">
                   <div class="field"><label for="reg-level">Tingkat</label><select id="reg-level" class="select"><option value="Pulau">Pulau</option><option value="Provinsi" selected>Provinsi</option><option value="Kab/Kota">Kab/Kota</option><option value="Kecamatan">Kecamatan</option><option value="Titik Api">Titik Api</option></select></div>
                   <div class="field"><label for="reg-status">Status</label><select id="reg-status" class="select"><option value="Waspada" selected>Waspada</option><option value="Tinggi">Tinggi</option><option value="Kritis">Kritis</option><option value="Normal">Normal</option></select></div>
@@ -402,8 +402,8 @@
             {% if can_edit %}
             <div class="span-4 card card-pad stack" style="gap:12px">
               <div class="card-title">Tambah unit patroli</div>
-              <div class="field"><label for="pat-unit">Nama unit</label><input id="pat-unit" class="input" placeholder="mis. Unit Golf" /></div>
-              <div class="field"><label for="pat-area">Target wilayah</label><input id="pat-area" class="input" placeholder="mis. Kapuas Hulu" /></div>
+              <div class="field"><label for="pat-unit">Nama unit</label><input id="pat-unit" class="input" maxlength="80" placeholder="mis. Unit Golf" /></div>
+              <div class="field"><label for="pat-area">Target wilayah</label><input id="pat-area" class="input" maxlength="100" placeholder="mis. Kapuas Hulu" /></div>
               <div class="field">
                 <label for="pat-time-start">Jam patroli (WIB)</label>
                 <div style="display:flex;align-items:center;gap:8px">

@@ -118,11 +118,14 @@ function statusBadge(s) {
   const [t, c] = map[s] || [s, "line"];
   return `<span class="badge ${c}">${esc(t)}</span>`;
 }
+function formatReportDesc(desc) {
+  return esc(desc).replace(/[ \t]*(?:\r?\n)?[ \t]*(?=Terlihat:)/i, "\n").trim();
+}
 function reportCard(r, front, i) {
   return `<article id="report-card-${Number(r.id)}" class="card report ${front ? "front" : ""} reveal" data-sev="${esc(r.severity)}" style="--i:${i}">
     <div class="report-top"><div style="min-width:0"><h4>${esc(r.location_name)}</h4><div class="muted" style="font-size:13px">${esc(r.province)}</div></div>
-      <span class="badge" data-sev="${esc(r.severity)}"><span class="sdot"></span>${esc(r.severity)}</span></div>
-    <p>${esc(r.description)}</p>
+      <span class="badge" data-sev="${esc(r.severity)}" style="flex:none"><span class="sdot"></span>${esc(r.severity)}</span></div>
+    <p>${formatReportDesc(r.description)}</p>
     <div class="report-meta"><span><svg class="ic"><use href="#i-user"/></svg>${esc(r.reporter_name)}</span><span><svg class="ic"><use href="#i-clock"/></svg>${esc(timeAgo(r.created_at))}</span>
       ${statusBadge(r.status)}${front ? '<span class="badge pine">Diproses berikutnya</span>' : ""}${r.recommended_posko ? `<span class="badge line">Rekomendasi: ${esc(r.recommended_posko.name.split(",")[0])}${r.recommended_posko.distance_km != null ? ` (${r.recommended_posko.distance_km} km)` : ""}</span>` : ""}</div>
     <div class="report-actions">
