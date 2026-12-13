@@ -368,8 +368,66 @@ async function resetLab() {
   catch (err) { showToast(err.message, true); }
 }
 
-/* ---------- 7. Sensor Virtual IoT (ESP32) ---------- */
+/* ---------- 7. Sensor Virtual IoT (ESP32 + Diorama) ---------- */
 let iotPreset = "Normal";
+let iotShowPower = true;
+const IOT_COMPONENTS = {
+  esp32: {
+    title: "ESP32 DevKit V1 (30-Pin ESP-WROOM-32)", tag: "Kontroler Utama",
+    desc: "Mikrokontroler utama yang membaca seluruh sensor secara periodik, mengemas payload JSON telemetri, mengirimkannya melalui modul LoRa SX1278 ke Gateway Posko, serta mengendalikan OLED dan Buzzer lokal.",
+    pins: "3.3V Logic · ADC1 (G34, G35) · VSPI (G5, G18, G19, G23) · I2C (G21, G22)",
+  },
+  mq: {
+    title: "Sensor Gas & Asap MQ-2 / MQ-7", tag: "Deteksi Asap CO",
+    desc: "Mendeteksi konsentrasi gas mudah terbakar dan karbon monoksida (CO) akibat kebakaran gambut dalam satuan ppm.",
+    pins: "VCC → 5V · GND → GND · A0 → GPIO 34 (ADC1 Analog)",
+  },
+  soil: {
+    title: "Capacitive Soil Moisture Sensor v1.2", tag: "Kelembapan Tanah",
+    desc: "Mengukur kadar air lapisan tanah gambut (%). Tanah yang sangat kering (< 25%) menandakan kerentanan tinggi terhadap kebakaran bawah permukaan.",
+    pins: "VCC → 3.3V · GND → GND · AOUT → GPIO 35 (ADC1 Analog)",
+  },
+  buzzer: {
+    title: "Piezo Buzzer Lokal (Alarm Peringatan)", tag: "Aktuator Audio",
+    desc: "Berbunyi otomatis saat suhu >= 45°C atau kadar asap CO >= 150 ppm sebagai peringatan dini di pos pantau.",
+    pins: "VCC (+) → GPIO 25 (PWM) · GND (-) → GND",
+  },
+  solar: {
+    title: "Panel Surya 5V + TP4056 + Baterai 18650", tag: "Catu Daya Off-Grid",
+    desc: "Menyuplai daya mandiri di area hutan tanpa jaringan listrik PLN melalui pengisian baterai lithium 18650.",
+    pins: "Solar IN → TP4056 (5V) → Battery 18650 (3.7V) → Regulator 3.3V/5V",
+  },
+  lora: {
+    title: "Modul Transceiver LoRa SX1278 (Ra-02 433 MHz)", tag: "Komunikasi Jarak Jauh",
+    desc: "Mengirimkan paket telemetri JSON ke Gateway Posko hingga jarak beberapa kilometer tanpa sinyal seluler.",
+    pins: "NSS → G5 · SCK → G18 · MISO → G19 · MOSI → G23 (VSPI) · RST → G14",
+  },
+  oled: {
+    title: "Layar OLED SSD1306 0.96\"", tag: "Display Lokal",
+    desc: "Menampilkan pembacaan suhu, asap CO, dan status siaga langsung pada kotak node sensor di lapangan.",
+    pins: "VCC → 3.3V · GND → GND · SDA → GPIO 21 · SCL → GPIO 22 (I2C)",
+  },
+  dht22: {
+    title: "Sensor Suhu & Kelembapan Udara DHT22", tag: "Mikroklimat",
+    desc: "Mengukur suhu permukaan (°C) dan kelembapan relatif udara (%) dengan akurasi tinggi pada rentang -40°C hingga 80°C.",
+    pins: "VCC → 3.3V · DATA → GPIO 14 (1-Wire Digital) · GND → GND",
+  },
+};
+function selectIotComponent(key) {
+  const c = IOT_COMPONENTS[key]; if (!c) return;
+  document.querySelectorAll(".iot-comp").forEach((el) => el.classList.toggle("is-selected", el.dataset.comp === key));
+  document.getElementById("iot-comp-title").textContent = c.title;
+  document.getElementById("iot-comp-tag").textContent = c.tag;
+  document.getElementById("iot-comp-desc").textContent = c.desc;
+  document.getElementById("iot-comp-pins").textContent = c.pins;
+}
+function toggleIotPowerLines() {
+  iotShowPower = !iotShowPower;
+  const g = document.getElementById("iot-power-wires");
+  const b = document.getElementById("btn-iot-power");
+  if (g) g.style.opacity = iotShowPower ? "0.9" : "0.08";
+  if (b) b.textContent = `Jalur Daya: ${iotShowPower ? "Tampil" : "Sembunyi"}`;
+}
 async function loadIotNodes() {
   try {
     const sel = document.getElementById("iot-node");
@@ -390,7 +448,9 @@ function applyIotPreset(name, temp, co, hum, soil) {
   updateIotPreview();
 }
 function updateIotPreview() {
-  const node = document.getElementById("iot-node")?.value || "API_SEB";
+  const sel = document.getElementById("iot-node");
+  const node = sel?.value || "API_SEB";
+  const nodeLabel = sel?.selectedOptions?.[0]?.textContent || node;
   const temp = Number(document.getElementById("iot-temp")?.value || 29);
   const co = Number(document.getElementById("iot-co")?.value || 35);
   const hum = Number(document.getElementById("iot-hum")?.value || 68);
@@ -399,9 +459,54 @@ function updateIotPreview() {
     const el = document.getElementById(`iot-${k}-v`);
     if (el) el.textContent = [temp, co, hum, soil][idx];
   });
+
+  const isFire = temp >= 55 || co >= 300;
+  const isSmoke = !isFire && (temp >= 45 || co >= 150);
+  const isWarn = !isFire && !isSmoke && (temp >= 36 || co >= 80);
+  const statLabel = isFire ? "KEBAKARAN AKTIF" : isSmoke ? "ASAP TEBAL" : isWarn ? "SIAGA" : "NORMAL / AMAN";
+
+  const badge = document.getElementById("iot-status-badge");
+  if (badge) {
+    badge.textContent = statLabel;
+    badge.className = `badge ${isFire ? "ember" : isSmoke || isWarn ? "" : "ok"}`;
+    if (isSmoke || isWarn) badge.setAttribute("data-sev", isSmoke ? "Tinggi" : "Sedang");
+    else badge.removeAttribute("data-sev");
+  }
+
+  // Update Skematik SVG labels
+  const setTxt = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+  setTxt("sch-mq-val", `${co} ppm CO`);
+  setTxt("sch-soil-val", `${soil}% tanah`);
+  setTxt("sch-buz-val", isFire || isSmoke ? "ALARM AKTIF!" : isWarn ? "SIAGA" : "STANDBY");
+  setTxt("sch-dht-val", `${temp}°C · RH ${hum}%`);
+  setTxt("sch-oled-l1", `TEMP: ${temp.toFixed(1)} C`);
+  setTxt("sch-oled-l2", `STAT: ${isFire ? "BAHAYA!" : isSmoke ? "ASAP!" : isWarn ? "SIAGA" : "AMAN"}`);
+  const buzDot = document.getElementById("sch-buz-dot");
+  if (buzDot) buzDot.setAttribute("fill", isFire || isSmoke ? "#ef4444" : "#1e293b");
+
+  // Update Diorama SVG visuals
+  const skyTop = document.getElementById("dio-sky-top"), skyBot = document.getElementById("dio-sky-bot");
+  if (skyTop && skyBot) {
+    skyTop.setAttribute("stop-color", isFire ? "#450a0a" : isSmoke ? "#334155" : isWarn ? "#1e293b" : "#0f172a");
+    skyBot.setAttribute("stop-color", isFire ? "#9a3412" : isSmoke ? "#64748b" : isWarn ? "#475569" : "#1e3a5f");
+  }
+  const smokeEl = document.getElementById("dio-smoke");
+  if (smokeEl) smokeEl.setAttribute("opacity", Math.min(0.85, Math.max(0.05, co / 450)).toFixed(2));
+  const fireEl = document.getElementById("dio-fire");
+  if (fireEl) fireEl.setAttribute("opacity", isFire ? "0.95" : isSmoke ? "0.38" : "0");
+  const soilEl = document.getElementById("dio-soil");
+  if (soilEl) soilEl.setAttribute("fill", soil < 25 ? "#5c2d16" : soil < 45 ? "#4a3728" : "#293524");
+  const beacon = document.getElementById("dio-beacon");
+  if (beacon) beacon.setAttribute("fill", isFire ? "#ef4444" : isSmoke || isWarn ? "#f59e0b" : "#22c55e");
+  setTxt("dio-hud-loc", `Visualisasi Lahan: ${nodeLabel.split("(")[0].trim()}`);
+  setTxt("dio-hud-stat", `KONDISI: ${statLabel}`);
+  const hudStat = document.getElementById("dio-hud-stat");
+  if (hudStat) hudStat.setAttribute("fill", isFire ? "#fca5a5" : isSmoke || isWarn ? "#fde047" : "#6ee7b7");
+  setTxt("dio-hud-metrics", `Tanah: ${soil}% · Udara: ${hum}% · Asap: ${co} ppm · Suhu: ${temp}°C`);
+
   const pre = document.getElementById("iot-json-preview");
   if (pre) {
-    pre.textContent = JSON.stringify({ device: "ESP32-WROOM-32", radio: "LoRa-SX1278", node_id: node, preset: iotPreset, temp_c: temp, co_ppm: co, humidity_pct: hum, soil_moisture_pct: soil }, null, 2);
+    pre.textContent = JSON.stringify({ device: "ESP32-WROOM-32", radio: "LoRa-SX1278 (433MHz)", node_id: node, preset: iotPreset, temp_c: temp, co_ppm: co, humidity_pct: hum, soil_moisture_pct: soil }, null, 2);
   }
 }
 async function submitIotSimulation(forceAlert) {

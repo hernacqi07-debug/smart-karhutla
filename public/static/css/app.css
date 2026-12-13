@@ -693,6 +693,10 @@ html.theming *, html.theming *::before, html.theming *::after { transition: back
 .edge-details[open] .edge-chev { transform: rotate(90deg); }
 .iot-presets .btn.is-active { background: var(--pine); color: #fff; }
 :root[data-theme="dark"] .iot-presets .btn.is-active { color: #0d1a14; }
+.iot-board-wrap, .iot-diorama-wrap { width: 100%; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+.iot-comp rect { transition: filter .2s, stroke-width .2s; }
+.iot-comp:hover rect { filter: brightness(1.18); }
+.iot-comp.is-selected > rect:first-child { stroke-width: 3; filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.45)); }
 .fc-body { min-height: 0; }
 .fc-foot { flex: none; padding: 12px 18px 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; background: color-mix(in srgb, var(--surface) 35%, transparent); }
 .auth-theme { position: fixed; }

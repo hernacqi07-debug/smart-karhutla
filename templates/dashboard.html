@@ -436,12 +436,197 @@
         <section id="tab-iot" class="tab-panel" hidden>
           <div class="page-head">
             <h1>Simulasi Sensor Virtual IoT (ESP32 + LoRa)</h1>
-            <p>Uji deteksi anomali suhu, asap CO, dan kelembapan lahan secara virtual untuk memicu alert otomatis ke antrean laporan.</p>
+            <p>Skematik interaktif papan ESP32 multisensor dan diorama visual kondisi lahan secara real-time.</p>
           </div>
           <div class="grid cols-12" style="align-items:start">
+            <!-- Panel Kiri: Skematik Node Sensor Virtual -->
             <div class="span-7 card card-pad stack" style="gap:14px">
-              <div class="card-head" style="margin:0"><div class="card-title">Panel Kontrol ESP32-WROOM-32 · LoRa SX1278</div><span class="badge ok">Virtual Node</span></div>
-              <div class="field"><label for="iot-node">Titik Sensor / Lokasi</label><select id="iot-node" class="select" onchange="updateIotPreview()"></select></div>
+              <div class="card-head" style="margin:0;flex-wrap:wrap;gap:8px">
+                <div>
+                  <div class="card-title">Skematik Node Sensor Karhutla Virtual (ESP32 + LoRa)</div>
+                  <div class="card-sub">Klik tiap komponen pada papan skematik untuk melihat jalur pin dan cara kerjanya.</div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <button type="button" class="btn btn-tonal sm" id="btn-iot-power" onclick="toggleIotPowerLines()">Jalur Daya: Tampil</button>
+                  <span class="badge ok" id="iot-status-badge">NORMAL / AMAN</span>
+                </div>
+              </div>
+
+              <div class="iot-board-wrap">
+                <svg id="iot-schematic" viewBox="0 0 680 370" width="100%" role="img" aria-label="Skematik ESP32 dan Sensor Karhutla">
+                  <defs>
+                    <pattern id="pcb-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+                      <path d="M 20 0 L 0 0 0 20" fill="none" stroke="rgba(148,163,184,0.08)" stroke-width="1"/>
+                    </pattern>
+                  </defs>
+                  <rect width="680" height="370" rx="14" fill="#0b1322"/>
+                  <rect width="680" height="370" rx="14" fill="url(#pcb-grid)"/>
+
+                  <!-- Jalur Kabel Daya (5V/3.3V/GND) -->
+                  <g id="iot-power-wires" fill="none" stroke-width="2" opacity="0.9">
+                    <path d="M 135 280 H 255 V 225 H 275" stroke="#ef4444"/>
+                    <path d="M 135 296 H 245 V 245 H 275" stroke="#3b82f6"/>
+                    <path d="M 135 312 H 235 V 265 H 275" stroke="#64748b" stroke-dasharray="4 3"/>
+                  </g>
+
+                  <!-- Jalur Sinyal Sensor -->
+                  <g fill="none" stroke-width="2.2" stroke-linecap="round">
+                    <path d="M 150 66 H 240 V 105 H 275" stroke="#f59e0b"/>
+                    <path d="M 150 148 H 225 V 130 H 275" stroke="#22c55e"/>
+                    <path d="M 150 222 H 210 V 155 H 275" stroke="#a855f7"/>
+                    <path d="M 405 110 H 505" stroke="#c084fc"/>
+                    <path d="M 405 130 H 505" stroke="#818cf8"/>
+                    <path d="M 405 195 H 505" stroke="#38bdf8"/>
+                    <path d="M 405 275 H 505" stroke="#34d399"/>
+                  </g>
+
+                  <!-- ESP32 DevKit V1 (Tengah) -->
+                  <g class="iot-comp is-selected" data-comp="esp32" onclick="selectIotComponent('esp32')" style="cursor:pointer">
+                    <rect x="275" y="40" width="130" height="285" rx="10" fill="#162136" stroke="#38bdf8" stroke-width="2"/>
+                    <rect x="302" y="54" width="76" height="58" rx="6" fill="#1e293b" stroke="#475569"/>
+                    <text x="340" y="79" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="700">ESP-WROOM-32</text>
+                    <text x="340" y="96" text-anchor="middle" fill="#94a3b8" font-size="9">WiFi · BLE · 3.3V</text>
+                    <text x="340" y="145" text-anchor="middle" fill="#38bdf8" font-size="11" font-weight="700">ESP32 DevKit V1</text>
+                    <text x="340" y="162" text-anchor="middle" fill="#94a3b8" font-size="9">30-Pin Controller</text>
+                    <rect x="315" y="294" width="50" height="22" rx="4" fill="#334155"/>
+                    <text x="340" y="309" text-anchor="middle" fill="#cbd5e1" font-size="9">USB-C</text>
+                    <circle id="esp-led" cx="292" cy="306" r="4" fill="#22c55e"/>
+                  </g>
+
+                  <!-- MQ-2 / MQ-7 (Kiri Atas) -->
+                  <g class="iot-comp" data-comp="mq" onclick="selectIotComponent('mq')" style="cursor:pointer">
+                    <rect x="24" y="34" width="130" height="64" rx="10" fill="#131d31" stroke="#f59e0b" stroke-width="1.8"/>
+                    <circle cx="52" cy="66" r="16" fill="#1e293b" stroke="#f59e0b"/>
+                    <circle cx="52" cy="66" r="8" fill="#475569"/>
+                    <text x="76" y="58" fill="#fde68a" font-size="11" font-weight="700">MQ-2 / MQ-7</text>
+                    <text id="sch-mq-val" x="76" y="76" fill="#cbd5e1" font-size="10">35 ppm CO</text>
+                  </g>
+
+                  <!-- Soil Moisture v1.2 (Kiri Tengah) -->
+                  <g class="iot-comp" data-comp="soil" onclick="selectIotComponent('soil')" style="cursor:pointer">
+                    <rect x="24" y="114" width="130" height="64" rx="10" fill="#131d31" stroke="#22c55e" stroke-width="1.8"/>
+                    <rect x="38" y="128" width="18" height="36" rx="3" fill="#14532d" stroke="#22c55e"/>
+                    <text x="66" y="140" fill="#86efac" font-size="10.5" font-weight="700">Soil Moisture</text>
+                    <text id="sch-soil-val" x="66" y="158" fill="#cbd5e1" font-size="10">54% tanah</text>
+                  </g>
+
+                  <!-- Piezo Buzzer (Kiri Bawah-Tengah) -->
+                  <g class="iot-comp" data-comp="buzzer" onclick="selectIotComponent('buzzer')" style="cursor:pointer">
+                    <rect x="24" y="192" width="130" height="58" rx="10" fill="#131d31" stroke="#a855f7" stroke-width="1.8"/>
+                    <circle id="sch-buz-dot" cx="50" cy="221" r="12" fill="#1e293b" stroke="#a855f7" stroke-width="2"/>
+                    <text x="72" y="216" fill="#e9d5ff" font-size="10.5" font-weight="700">Piezo Buzzer</text>
+                    <text id="sch-buz-val" x="72" y="233" fill="#cbd5e1" font-size="10">SIAGA</text>
+                  </g>
+
+                  <!-- Solar + TP4056 + 18650 (Kiri Bawah) -->
+                  <g class="iot-comp" data-comp="solar" onclick="selectIotComponent('solar')" style="cursor:pointer">
+                    <rect x="24" y="264" width="130" height="68" rx="10" fill="#131d31" stroke="#ef4444" stroke-width="1.8"/>
+                    <rect x="34" y="276" width="32" height="22" rx="3" fill="#1d4ed8" stroke="#60a5fa"/>
+                    <text x="72" y="290" fill="#fca5a5" font-size="10" font-weight="700">Solar 5V</text>
+                    <text x="34" y="316" fill="#94a3b8" font-size="9">TP4056 + 18650 Off-Grid</text>
+                  </g>
+
+                  <!-- LoRa SX1278 (Kanan Atas) -->
+                  <g class="iot-comp" data-comp="lora" onclick="selectIotComponent('lora')" style="cursor:pointer">
+                    <rect x="505" y="42" width="152" height="106" rx="10" fill="#131d31" stroke="#10b981" stroke-width="1.8"/>
+                    <rect x="520" y="64" width="52" height="58" rx="4" fill="#064e3b" stroke="#34d399"/>
+                    <text x="546" y="96" text-anchor="middle" fill="#6ee7b7" font-size="9.5" font-weight="700">SX1278</text>
+                    <text x="582" y="76" fill="#6ee7b7" font-size="10.5" font-weight="700">LoRa Ra-02</text>
+                    <text x="582" y="94" fill="#cbd5e1" font-size="9.5">433 MHz</text>
+                    <circle id="sch-lora-tx" cx="590" cy="116" r="5" fill="#10b981"/>
+                    <text x="602" y="120" fill="#94a3b8" font-size="9">TX Ready</text>
+                  </g>
+
+                  <!-- OLED SSD1306 (Kanan Tengah) -->
+                  <g class="iot-comp" data-comp="oled" onclick="selectIotComponent('oled')" style="cursor:pointer">
+                    <rect x="505" y="164" width="152" height="72" rx="10" fill="#131d31" stroke="#38bdf8" stroke-width="1.8"/>
+                    <rect x="518" y="176" width="126" height="48" rx="5" fill="#020617" stroke="#0ea5e9"/>
+                    <text id="sch-oled-l1" x="526" y="196" fill="#38bdf8" font-size="10" font-family="monospace">TEMP: 29.0 C</text>
+                    <text id="sch-oled-l2" x="526" y="214" fill="#a7f3d0" font-size="10" font-family="monospace">STAT: AMAN</text>
+                  </g>
+
+                  <!-- DHT22 (Kanan Bawah) -->
+                  <g class="iot-comp" data-comp="dht22" onclick="selectIotComponent('dht22')" style="cursor:pointer">
+                    <rect x="505" y="252" width="152" height="76" rx="10" fill="#131d31" stroke="#cbd5e1" stroke-width="1.8"/>
+                    <rect x="518" y="266" width="28" height="38" rx="4" fill="#f8fafc" stroke="#94a3b8"/>
+                    <text x="556" y="280" fill="#f1f5f9" font-size="11" font-weight="700">DHT22</text>
+                    <text id="sch-dht-val" x="556" y="298" fill="#cbd5e1" font-size="10">29°C · RH 68%</text>
+                    <text x="556" y="314" fill="#94a3b8" font-size="9">Digital GPIO 14</text>
+                  </g>
+                </svg>
+              </div>
+
+              <!-- Detail Komponen Terpilih -->
+              <div class="card" style="padding:14px;background:var(--surface-2);border-radius:14px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+                  <strong id="iot-comp-title" style="font-size:14px">ESP32 DevKit V1 (30-Pin ESP-WROOM-32)</strong>
+                  <span class="badge pine" id="iot-comp-tag">Kontroler Utama</span>
+                </div>
+                <p id="iot-comp-desc" class="muted" style="font-size:12.5px;margin:0">
+                  Mikrokontroler utama yang membaca seluruh sensor secara periodik, mengemas payload JSON telemetri, mengirimkannya melalui modul LoRa SX1278 ke Gateway Posko, serta mengendalikan OLED dan Buzzer lokal.
+                </p>
+                <div id="iot-comp-pins" class="mono" style="font-size:11.5px;margin-top:8px;color:var(--pine-text)">
+                  3.3V Logic · ADC1 (G34, G35) · VSPI (G5, G18, G19, G23) · I2C (G21, G22)
+                </div>
+              </div>
+
+              <div>
+                <div class="sheet-label" style="margin-bottom:6px">Pratinjau Paket JSON Telemetri (Simulasi LoRa → Gateway Posko)</div>
+                <pre id="iot-json-preview" class="lab-view mono" style="font-size:12px;white-space:pre-wrap;margin:0"></pre>
+              </div>
+            </div>
+
+            <!-- Panel Kanan: Simulasi Visual Lahan & Kontrol Sensor -->
+            <div class="span-5 card card-pad stack" style="gap:14px">
+              <div class="card-head" style="margin:0">
+                <div>
+                  <div class="card-title">Simulasi Visual Lahan &amp; Kontrol Sensor</div>
+                  <div class="card-sub">Geser 4 parameter sensor untuk melihat perubahan tanah, udara, kabut asap, dan api secara langsung.</div>
+                </div>
+              </div>
+
+              <!-- Diorama Visual Lahan -->
+              <div class="iot-diorama-wrap">
+                <svg id="iot-diorama" viewBox="0 0 460 190" width="100%" role="img" aria-label="Diorama Visual Kondisi Lahan">
+                  <defs>
+                    <linearGradient id="dio-sky" x1="0" y1="0" x2="0" y2="1">
+                      <stop id="dio-sky-top" offset="0%" stop-color="#0f172a"/>
+                      <stop id="dio-sky-bot" offset="100%" stop-color="#1e293b"/>
+                    </linearGradient>
+                  </defs>
+                  <rect width="460" height="190" rx="14" fill="url(#dio-sky)"/>
+                  <circle id="dio-sun" cx="385" cy="44" r="18" fill="#fbbf24" opacity="0.9"/>
+                  <!-- Pegunungan & Hutan -->
+                  <path d="M 0 138 L 75 82 L 155 128 L 245 72 L 340 124 L 415 88 L 460 120 L 460 150 L 0 150 Z" fill="#1e293b"/>
+                  <path d="M 0 146 L 90 106 L 175 138 L 285 96 L 375 136 L 460 112 L 460 155 L 0 155 Z" fill="#14532d" id="dio-forest"/>
+                  <!-- Tiang Sensor IoT di Lahan -->
+                  <rect x="48" y="102" width="4" height="44" fill="#94a3b8"/>
+                  <rect x="41" y="96" width="18" height="12" rx="2" fill="#e2e8f0"/>
+                  <circle id="dio-beacon" cx="50" cy="92" r="4" fill="#22c55e"/>
+                  <!-- Lapisan Tanah / Gambut -->
+                  <rect id="dio-soil" x="0" y="144" width="460" height="46" fill="#3f2e21"/>
+                  <!-- Lapisan Api (dinamis) -->
+                  <g id="dio-fire" opacity="0">
+                    <path d="M 180 146 Q 192 104 205 146 Q 218 96 232 146 Q 246 110 258 146 Z" fill="#ea580c"/>
+                    <path d="M 192 146 Q 204 118 216 146 Q 226 112 242 146 Z" fill="#fbbf24"/>
+                    <path d="M 290 146 Q 304 112 318 146 Q 332 122 344 146 Z" fill="#ef4444"/>
+                  </g>
+                  <!-- Lapisan Kabut Asap CO (dinamis) -->
+                  <g id="dio-smoke" opacity="0.08">
+                    <ellipse cx="140" cy="90" rx="110" ry="26" fill="#cbd5e1"/>
+                    <ellipse cx="280" cy="76" rx="135" ry="30" fill="#94a3b8"/>
+                    <ellipse cx="360" cy="102" rx="95" ry="22" fill="#cbd5e1"/>
+                  </g>
+                  <!-- HUD Overlay Diorama -->
+                  <rect x="10" y="10" width="440" height="22" rx="6" fill="rgba(2,6,23,0.62)"/>
+                  <text id="dio-hud-loc" x="20" y="25" fill="#e2e8f0" font-size="10.5" font-weight="600">Visualisasi Lahan: API_SEB</text>
+                  <text id="dio-hud-stat" x="440" y="25" text-anchor="end" fill="#6ee7b7" font-size="10.5" font-weight="700">KONDISI: AMAN</text>
+                  <rect x="0" y="166" width="460" height="24" fill="rgba(2,6,23,0.72)"/>
+                  <text id="dio-hud-metrics" x="14" y="182" fill="#cbd5e1" font-size="10" font-family="monospace">Tanah: 54% · Udara: 68% · Asap: 35 ppm · Suhu: 29°C</text>
+                </svg>
+              </div>
+
+              <div class="field"><label for="iot-node">Titik Pantau Target</label><select id="iot-node" class="select" onchange="updateIotPreview()"></select></div>
               <div class="iot-presets" style="display:flex;gap:8px;flex-wrap:wrap">
                 <button type="button" class="btn btn-tonal sm is-active" data-preset="Normal" onclick="applyIotPreset('Normal',29,35,68,54)">Normal / Aman</button>
                 <button type="button" class="btn btn-tonal sm" data-preset="Siaga" onclick="applyIotPreset('Siaga',38,95,48,36)">Siaga</button>
@@ -449,12 +634,12 @@
                 <button type="button" class="btn btn-tonal sm" data-preset="Kebakaran Aktif" onclick="applyIotPreset('Kebakaran Aktif',62,420,18,12)">Kebakaran Aktif</button>
               </div>
               <div class="form-grid">
-                <div class="field"><label for="iot-temp">Suhu DHT22 (<span id="iot-temp-v">29</span>°C)</label><input id="iot-temp" type="range" min="20" max="85" value="29" oninput="updateIotPreview()" /></div>
-                <div class="field"><label for="iot-co">Asap CO MQ-2/7 (<span id="iot-co-v">35</span> ppm)</label><input id="iot-co" type="range" min="10" max="600" value="35" oninput="updateIotPreview()" /></div>
+                <div class="field"><label for="iot-temp">Suhu Permukaan DHT22 (<span id="iot-temp-v">29</span>°C)</label><input id="iot-temp" type="range" min="20" max="85" value="29" oninput="updateIotPreview()" /></div>
+                <div class="field"><label for="iot-co">Kadar Gas Asap CO (<span id="iot-co-v">35</span> ppm)</label><input id="iot-co" type="range" min="10" max="600" value="35" oninput="updateIotPreview()" /></div>
                 <div class="field"><label for="iot-hum">Kelembapan Udara (<span id="iot-hum-v">68</span>%)</label><input id="iot-hum" type="range" min="10" max="95" value="68" oninput="updateIotPreview()" /></div>
                 <div class="field"><label for="iot-soil">Kelembapan Tanah (<span id="iot-soil-v">54</span>%)</label><input id="iot-soil" type="range" min="5" max="90" value="54" oninput="updateIotPreview()" /></div>
               </div>
-              <div style="display:flex;gap:10px;flex-wrap:wrap">
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <button type="button" class="btn btn-primary" id="btn-iot-send" onclick="submitIotSimulation(false)">
                   <span class="btn-label">Kirim Telemetri</span>
                   <span class="btn-state"><span class="spinner st-spin"></span><span class="st-done"><svg class="ic"><use href="#i-check"/></svg></span></span>
@@ -463,11 +648,10 @@
                   <span class="btn-label">Kirim Alert ke Antrean</span>
                   <span class="btn-state"><span class="spinner st-spin"></span><span class="st-done"><svg class="ic"><use href="#i-check"/></svg></span></span>
                 </button>
+                <button type="button" class="btn btn-pine-tonal" onclick="applyIotPreset('Normal',27,28,74,66);showToast('Simulasi pemadaman diterapkan: sensor kembali aman.')">
+                  <span class="btn-label">Simulasi Pemadaman</span>
+                </button>
               </div>
-            </div>
-            <div class="span-5 card card-pad stack" style="gap:10px">
-              <div class="card-title">Pratinjau Payload JSON Telemetri</div>
-              <pre id="iot-json-preview" class="lab-view mono" style="font-size:12px;white-space:pre-wrap;margin:0"></pre>
             </div>
           </div>
         </section>
