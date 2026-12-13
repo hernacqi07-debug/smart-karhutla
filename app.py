@@ -634,7 +634,11 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
     def api_get_stack() -> Any:
         engine.sync_stack()
         keyword = request.args.get("q", "")
-        items = engine.activity_stack.search(keyword) if keyword else engine.activity_stack.display()
+        raw_items = engine.activity_stack.search(keyword) if keyword else engine.activity_stack.display()
+        items = [
+            {**it, "actor": str(it.get("actor", "")).split("@", 1)[0]}
+            for it in raw_items
+        ]
         return jsonify({"items": items, "size": engine.activity_stack.size(), "redo_size": _redo_size()})
 
     @app.route("/api/undo", methods=["POST"])
