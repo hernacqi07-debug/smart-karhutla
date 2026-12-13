@@ -128,6 +128,15 @@ function onMapShown() {
         b.setAttribute("aria-pressed", filters[f]); renderMapLayers();
       })
     );
+    window.addEventListener("resize", () => {
+      if (isMobile() && !legend.classList.contains("is-hidden")) {
+        legend.classList.add("is-hidden");
+        $m("#legend-toggle")?.setAttribute("aria-pressed", "false");
+      }
+    });
+  } else if (legend && isMobile()) {
+    legend.classList.add("is-hidden");
+    $m("#legend-toggle")?.setAttribute("aria-pressed", "false");
   }
   const rc = $m("#card-route");
   if (rc && isMobile() && !routeUserOpened && currentCard === "route") rc.classList.add("peek");
@@ -357,7 +366,27 @@ function setMapMode(mode) {
   Seg.select($m("#mode-seg"), mode);
   $m("#leaflet-map").hidden = mode !== "leaflet";
   $m("#svg-map-wrap").hidden = mode !== "svg";
-  if (mode === "leaflet" && map) setTimeout(() => map.invalidateSize(), 50);
+  const stage = $m(".map-stage");
+  if (stage) stage.classList.toggle("is-svg", mode === "svg");
+  if (mode === "svg") {
+    const l = $m("#legend"), b = $m("#legend-toggle");
+    if (l && window.innerWidth <= 1360) {
+      l.classList.add("is-hidden");
+      if (b) b.setAttribute("aria-pressed", "false");
+    }
+    if (window.innerWidth <= 1150) {
+      const rc = $m("#card-route");
+      if (rc) rc.classList.remove("show");
+      if (stage) stage.classList.add("svg-full");
+    } else if (stage) {
+      stage.classList.remove("svg-full");
+    }
+  } else {
+    if (stage) stage.classList.remove("svg-full");
+    const rc = $m("#card-route");
+    if (rc && currentCard === "route") rc.classList.add("show");
+    if (map) setTimeout(() => map.invalidateSize(), 50);
+  }
   renderSchematic();
 }
 function mapZoom(d) { if (mapMode === "leaflet" && map) map.setZoom(map.getZoom() + d); }
@@ -365,6 +394,12 @@ function toggleLegend() {
   const l = $m("#legend"), b = $m("#legend-toggle");
   const hide = !l.classList.contains("is-hidden");
   l.classList.toggle("is-hidden", hide); b.setAttribute("aria-pressed", !hide);
+  const ctrl = $m(".map-ctrl");
+  if (ctrl) ctrl.classList.toggle("legend-open", !hide);
+  if (!hide && isMobile()) {
+    const rc = $m("#card-route");
+    if (rc) rc.classList.add("peek");
+  }
 }
 
 /* ------------------------------------------------------------------ */

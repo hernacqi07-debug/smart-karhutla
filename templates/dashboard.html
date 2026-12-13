@@ -447,7 +447,7 @@
                   <div class="card-sub">Klik tiap komponen pada papan skematik untuk melihat jalur pin dan cara kerjanya.</div>
                 </div>
                 <div style="display:flex;gap:6px;align-items:center">
-                  <button type="button" class="btn btn-tonal sm" id="btn-iot-power" onclick="toggleIotPowerLines()">Jalur Daya: Tampil</button>
+                  <button type="button" class="btn btn-tonal sm" id="btn-iot-power" aria-pressed="true" onclick="toggleIotPowerLines()">Jalur Daya: Tampil</button>
                   <span class="badge ok" id="iot-status-badge">NORMAL / AMAN</span>
                 </div>
               </div>
@@ -481,7 +481,7 @@
                   </g>
 
                   <!-- ESP32 DevKit V1 (Tengah) -->
-                  <g class="iot-comp is-selected" data-comp="esp32" onclick="selectIotComponent('esp32')" style="cursor:pointer">
+                  <g class="iot-comp is-selected" data-comp="esp32" role="button" tabindex="0" aria-label="ESP32 DevKit V1 Kontroler Utama" aria-pressed="true" onclick="selectIotComponent('esp32')" onkeydown="iotCompKey(event,'esp32')" style="cursor:pointer">
                     <rect x="275" y="40" width="130" height="285" rx="10" fill="#162136" stroke="#38bdf8" stroke-width="2"/>
                     <rect x="302" y="54" width="76" height="58" rx="6" fill="#1e293b" stroke="#475569"/>
                     <text x="340" y="79" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="700">ESP-WROOM-32</text>
@@ -494,7 +494,7 @@
                   </g>
 
                   <!-- MQ-2 / MQ-7 (Kiri Atas) -->
-                  <g class="iot-comp" data-comp="mq" onclick="selectIotComponent('mq')" style="cursor:pointer">
+                  <g class="iot-comp" data-comp="mq" role="button" tabindex="0" aria-label="Sensor Gas dan Asap MQ-2 MQ-7" aria-pressed="false" onclick="selectIotComponent('mq')" onkeydown="iotCompKey(event,'mq')" style="cursor:pointer">
                     <rect x="24" y="34" width="130" height="64" rx="10" fill="#131d31" stroke="#f59e0b" stroke-width="1.8"/>
                     <circle cx="52" cy="66" r="16" fill="#1e293b" stroke="#f59e0b"/>
                     <circle cx="52" cy="66" r="8" fill="#475569"/>
@@ -503,7 +503,7 @@
                   </g>
 
                   <!-- Soil Moisture v1.2 (Kiri Tengah) -->
-                  <g class="iot-comp" data-comp="soil" onclick="selectIotComponent('soil')" style="cursor:pointer">
+                  <g class="iot-comp" data-comp="soil" role="button" tabindex="0" aria-label="Sensor Kelembapan Tanah Soil Moisture" aria-pressed="false" onclick="selectIotComponent('soil')" onkeydown="iotCompKey(event,'soil')" style="cursor:pointer">
                     <rect x="24" y="114" width="130" height="64" rx="10" fill="#131d31" stroke="#22c55e" stroke-width="1.8"/>
                     <rect x="38" y="128" width="18" height="36" rx="3" fill="#14532d" stroke="#22c55e"/>
                     <text x="66" y="140" fill="#86efac" font-size="10.5" font-weight="700">Soil Moisture</text>
@@ -511,7 +511,7 @@
                   </g>
 
                   <!-- Piezo Buzzer (Kiri Bawah-Tengah) -->
-                  <g class="iot-comp" data-comp="buzzer" onclick="selectIotComponent('buzzer')" style="cursor:pointer">
+                  <g class="iot-comp" data-comp="buzzer" role="button" tabindex="0" aria-label="Piezo Buzzer Alarm Lokal" aria-pressed="false" onclick="selectIotComponent('buzzer')" onkeydown="iotCompKey(event,'buzzer')" style="cursor:pointer">
                     <rect x="24" y="192" width="130" height="58" rx="10" fill="#131d31" stroke="#a855f7" stroke-width="1.8"/>
                     <circle id="sch-buz-dot" cx="50" cy="221" r="12" fill="#1e293b" stroke="#a855f7" stroke-width="2"/>
                     <text x="72" y="216" fill="#e9d5ff" font-size="10.5" font-weight="700">Piezo Buzzer</text>
@@ -519,7 +519,7 @@
                   </g>
 
                   <!-- Solar + TP4056 + 18650 (Kiri Bawah) -->
-                  <g class="iot-comp" data-comp="solar" onclick="selectIotComponent('solar')" style="cursor:pointer">
+                  <g class="iot-comp" data-comp="solar" role="button" tabindex="0" aria-label="Catu Daya Solar 5V TP4056 18650" aria-pressed="false" onclick="selectIotComponent('solar')" onkeydown="iotCompKey(event,'solar')" style="cursor:pointer">
                     <rect x="24" y="264" width="130" height="68" rx="10" fill="#131d31" stroke="#ef4444" stroke-width="1.8"/>
                     <rect x="34" y="276" width="32" height="22" rx="3" fill="#1d4ed8" stroke="#60a5fa"/>
                     <text x="72" y="290" fill="#fca5a5" font-size="10" font-weight="700">Solar 5V</text>
@@ -527,7 +527,7 @@
                   </g>
 
                   <!-- LoRa SX1278 (Kanan Atas) -->
-                  <g class="iot-comp" data-comp="lora" onclick="selectIotComponent('lora')" style="cursor:pointer">
+                  <g class="iot-comp" data-comp="lora" role="button" tabindex="0" aria-label="Modul Transceiver LoRa SX1278 Ra-02 433 MHz" aria-pressed="false" onclick="selectIotComponent('lora')" onkeydown="iotCompKey(event,'lora')" style="cursor:pointer">
                     <rect x="505" y="42" width="152" height="106" rx="10" fill="#131d31" stroke="#10b981" stroke-width="1.8"/>
                     <rect x="520" y="64" width="52" height="58" rx="4" fill="#064e3b" stroke="#34d399"/>
                     <text x="546" y="96" text-anchor="middle" fill="#6ee7b7" font-size="9.5" font-weight="700">SX1278</text>
@@ -538,7 +538,7 @@
                   </g>
 
                   <!-- OLED SSD1306 (Kanan Tengah) -->
-                  <g class="iot-comp" data-comp="oled" onclick="selectIotComponent('oled')" style="cursor:pointer">
+                  <g class="iot-comp" data-comp="oled" role="button" tabindex="0" aria-label="Layar OLED SSD1306" aria-pressed="false" onclick="selectIotComponent('oled')" onkeydown="iotCompKey(event,'oled')" style="cursor:pointer">
                     <rect x="505" y="164" width="152" height="72" rx="10" fill="#131d31" stroke="#38bdf8" stroke-width="1.8"/>
                     <rect x="518" y="176" width="126" height="48" rx="5" fill="#020617" stroke="#0ea5e9"/>
                     <text id="sch-oled-l1" x="526" y="196" fill="#38bdf8" font-size="10" font-family="monospace">TEMP: 29.0 C</text>
@@ -546,7 +546,7 @@
                   </g>
 
                   <!-- DHT22 (Kanan Bawah) -->
-                  <g class="iot-comp" data-comp="dht22" onclick="selectIotComponent('dht22')" style="cursor:pointer">
+                  <g class="iot-comp" data-comp="dht22" role="button" tabindex="0" aria-label="Sensor Suhu dan Kelembapan Udara DHT22" aria-pressed="false" onclick="selectIotComponent('dht22')" onkeydown="iotCompKey(event,'dht22')" style="cursor:pointer">
                     <rect x="505" y="252" width="152" height="76" rx="10" fill="#131d31" stroke="#cbd5e1" stroke-width="1.8"/>
                     <rect x="518" y="266" width="28" height="38" rx="4" fill="#f8fafc" stroke="#94a3b8"/>
                     <text x="556" y="280" fill="#f1f5f9" font-size="11" font-weight="700">DHT22</text>

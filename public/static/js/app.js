@@ -413,9 +413,19 @@ const IOT_COMPONENTS = {
     pins: "VCC → 3.3V · DATA → GPIO 14 (1-Wire Digital) · GND → GND",
   },
 };
+function iotCompKey(e, key) {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    selectIotComponent(key);
+  }
+}
 function selectIotComponent(key) {
   const c = IOT_COMPONENTS[key]; if (!c) return;
-  document.querySelectorAll(".iot-comp").forEach((el) => el.classList.toggle("is-selected", el.dataset.comp === key));
+  document.querySelectorAll(".iot-comp").forEach((el) => {
+    const active = el.dataset.comp === key;
+    el.classList.toggle("is-selected", active);
+    el.setAttribute("aria-pressed", String(active));
+  });
   document.getElementById("iot-comp-title").textContent = c.title;
   document.getElementById("iot-comp-tag").textContent = c.tag;
   document.getElementById("iot-comp-desc").textContent = c.desc;
@@ -426,7 +436,10 @@ function toggleIotPowerLines() {
   const g = document.getElementById("iot-power-wires");
   const b = document.getElementById("btn-iot-power");
   if (g) g.style.opacity = iotShowPower ? "0.9" : "0.08";
-  if (b) b.textContent = `Jalur Daya: ${iotShowPower ? "Tampil" : "Sembunyi"}`;
+  if (b) {
+    b.textContent = `Jalur Daya: ${iotShowPower ? "Tampil" : "Sembunyi"}`;
+    b.setAttribute("aria-pressed", String(iotShowPower));
+  }
 }
 async function loadIotNodes() {
   try {
