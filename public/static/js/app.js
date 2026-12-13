@@ -151,7 +151,7 @@ async function loadReports(btn) {
       : `<div class="empty"><svg class="ic"><use href="#i-flag"/></svg><b>${reportView === "queue" ? "Antrean kosong" : "Tidak ada laporan"}</b><span>${reportView === "queue" ? "Semua laporan sudah diverifikasi." : "Coba kata kunci lain."}</span></div>`;
     document.getElementById("stack-list").innerHTML = s.items.length
       ? s.items.map((it, i) => `<div class="tl-item ${i === 0 ? "top" : ""} reveal" style="--i:${i}"><div class="tl-ic"><svg class="ic sm"><use href="#${actionIcon[it.action_type] || "i-info"}"/></svg></div>
-          <div class="tl-body"><b>${esc(it.summary)}</b><p class="mono" style="font-size:11.5px">${esc(it.action_type)}${presentationMode && i === 0 ? " · TOP" : ""}</p><small>${esc(it.actor)} · ${esc(timeAgo(it.created_at))}</small></div></div>`).join("")
+          <div class="tl-body"><b>${esc(it.summary)}</b><p class="mono" style="font-size:11.5px">${esc(it.action_type)}${presentationMode && i === 0 ? " · TOP" : ""}</p><small>${esc(String(it.actor || "").split("@")[0])} · ${esc(timeAgo(it.created_at))}</small></div></div>`).join("")
       : `<div class="empty"><svg class="ic"><use href="#i-clock"/></svg><span>Belum ada aktivitas.</span></div>`;
     const c = document.getElementById("nav-count"); c.textContent = q.queue_size; c.hidden = !q.queue_size;
     const verifyBtn = document.getElementById("btn-verify"); if (verifyBtn) verifyBtn.disabled = (q.queue_size === 0);
