@@ -154,6 +154,7 @@ async function loadReports(btn) {
           <div class="tl-body"><b>${esc(it.summary)}</b><p class="mono" style="font-size:11.5px">${esc(it.action_type)}${presentationMode && i === 0 ? " · TOP" : ""}</p><small>${esc(it.actor)} · ${esc(timeAgo(it.created_at))}</small></div></div>`).join("")
       : `<div class="empty"><svg class="ic"><use href="#i-clock"/></svg><span>Belum ada aktivitas.</span></div>`;
     const c = document.getElementById("nav-count"); c.textContent = q.queue_size; c.hidden = !q.queue_size;
+    const verifyBtn = document.getElementById("btn-verify"); if (verifyBtn) verifyBtn.disabled = (q.queue_size === 0);
     const redoBtn = document.getElementById("btn-redo"); if (redoBtn) redoBtn.disabled = !(s.redo_size > 0);
     if (btn) btnState(btn, "done");
   } catch (err) { if (btn) btnState(btn, null); showToast(err.message, true); }
@@ -268,7 +269,10 @@ async function loadPatrols(btn) {
     const clk = document.getElementById("patrol-clock");
     if (clk && data.server_time_wib) clk.textContent = `Real-time · ${data.server_time_wib}`;
     if (!data.items.length) {
-      document.getElementById("patrol-list").innerHTML = '<div class="empty" style="grid-column:1/-1"><svg class="ic"><use href="#i-shield"/></svg><b>Belum ada jadwal</b><span>Tambahkan unit patroli pertama.</span></div>';
+      const hasKw = Boolean((document.getElementById("patrol-search").value || "").trim());
+      document.getElementById("patrol-list").innerHTML = hasKw
+        ? '<div class="empty" style="grid-column:1/-1"><svg class="ic"><use href="#i-search"/></svg><b>Tidak ada jadwal yang cocok</b><span>Coba kata kunci unit, wilayah, atau provinsi lain.</span></div>'
+        : '<div class="empty" style="grid-column:1/-1"><svg class="ic"><use href="#i-shield"/></svg><b>Belum ada jadwal</b><span>Tambahkan unit patroli pertama.</span></div>';
       if (btn) btnState(btn, "done");
       return;
     }
@@ -352,7 +356,11 @@ async function labAction(structure, op, inputId = null) {
   } catch (err) { showToast(err.message, true); }
 }
 async function labGraphOp(op) {
-  try { const res = await apiFetch("/api/lab/action", { method: "POST", body: JSON.stringify({ structure: "graph", op, start: "A", end: "C" }) }); document.getElementById("lab-output").textContent = res.result; }
+  try {
+    const res = await apiFetch("/api/lab/action", { method: "POST", body: JSON.stringify({ structure: "graph", op, start: "A", end: "C" }) });
+    document.getElementById("lab-output").textContent = res.result;
+    showToast(res.result, "info");
+  }
   catch (err) { showToast(err.message, true); }
 }
 async function resetLab() {
@@ -374,6 +382,7 @@ async function loadIotNodes() {
 }
 function applyIotPreset(name, temp, co, hum, soil) {
   iotPreset = name;
+  document.querySelectorAll(".iot-presets [data-preset]").forEach((b) => b.classList.toggle("is-active", b.dataset.preset === name));
   document.getElementById("iot-temp").value = temp;
   document.getElementById("iot-co").value = co;
   document.getElementById("iot-hum").value = hum;
@@ -437,6 +446,8 @@ async function submitIotSimulation(forceAlert) {
   }
   setInterval(() => {
     if (document.hidden) return;
+    const activeId = document.activeElement?.id || "";
+    if (["queue-search", "stack-search", "patrol-search"].includes(activeId)) return;
     refreshBadges();
   }, 15000);
 })();

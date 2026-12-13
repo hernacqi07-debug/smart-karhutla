@@ -3,8 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="description" content="Masuk atau daftar ke Smart Karhutla Indonesia untuk pemantauan titik api dan rute evakuasi." />
   <meta name="color-scheme" content="light dark" />
   <title>Masuk — Smart Karhutla Indonesia</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <script>
     (function () {
       try {
@@ -57,8 +59,8 @@
 
         <div class="seg full" id="auth-seg" data-seg style="margin-bottom:22px" role="tablist">
           <span class="seg-thumb"></span>
-          <button type="button" class="is-active" data-v="login" role="tab" onclick="switchAuth('login')">Masuk</button>
-          <button type="button" data-v="register" role="tab" onclick="switchAuth('register')">Daftar</button>
+          <button type="button" class="is-active" data-v="login" role="tab" aria-selected="true" onclick="switchAuth('login')">Masuk</button>
+          <button type="button" data-v="register" role="tab" aria-selected="false" onclick="switchAuth('register')">Daftar</button>
         </div>
 
         <form id="form-login" method="POST" action="/login" class="stack" style="gap:16px">
@@ -74,7 +76,7 @@
             <label for="login-password">Kata sandi</label>
             <div class="pw-wrap">
               <input id="login-password" name="password" class="input" type="password" required autocomplete="current-password" placeholder="Masukkan kata sandi" />
-              <button type="button" class="icon-btn" onclick="togglePw()" aria-label="Tampilkan kata sandi"><svg class="ic sm" id="pw-ic"><use href="#i-eye"/></svg></button>
+              <button type="button" class="icon-btn" onclick="togglePw('login-password','pw-ic',this)" aria-label="Tampilkan kata sandi" aria-pressed="false"><svg class="ic sm" id="pw-ic"><use href="#i-eye"/></svg></button>
             </div>
           </div>
           <button type="submit" class="btn btn-primary lg block">
@@ -90,15 +92,14 @@
           </div>
           <div class="field"><label for="reg-name">Nama lengkap</label><input id="reg-name" name="full_name" class="input" required placeholder="Nama Anda" /></div>
           <div class="field"><label for="reg-email">Email</label><input id="reg-email" name="email" class="input" type="email" required autocomplete="email" autocapitalize="none" placeholder="nama@email.com" /></div>
-          <div class="field"><label for="reg-pass">Kata sandi</label><input id="reg-pass" name="password" type="password" class="input" required placeholder="Minimal 6 karakter" /></div>
           <div class="field">
-            <label for="reg-role">Peran</label>
-            <select id="reg-role" name="role" class="select">
-              <option value="warga">Warga / Pelapor</option>
-              <option value="relawan">Relawan Lapangan</option>
-              <option value="admin">Admin / Petugas BPBD</option>
-            </select>
+            <label for="reg-pass">Kata sandi</label>
+            <div class="pw-wrap">
+              <input id="reg-pass" name="password" type="password" class="input" required minlength="6" autocomplete="new-password" placeholder="Minimal 6 karakter" />
+              <button type="button" class="icon-btn" onclick="togglePw('reg-pass','reg-pw-ic',this)" aria-label="Tampilkan kata sandi" aria-pressed="false"><svg class="ic sm" id="reg-pw-ic"><use href="#i-eye"/></svg></button>
+            </div>
           </div>
+          <p class="muted" style="font-size:12.5px;margin:0">Akun baru otomatis terdaftar sebagai <b>Warga / Pelapor</b>.</p>
           <button type="submit" class="btn btn-primary lg block">
             <span class="btn-label">Buat akun</span>
             <span class="btn-state"><span class="spinner st-spin"></span></span>
@@ -112,17 +113,25 @@
   <script>
     function switchAuth(tab) {
       var isLogin = tab === "login";
-      document.getElementById("form-login").hidden = !isLogin;
-      document.getElementById("form-register").hidden = isLogin;
+      var fl = document.getElementById("form-login"), fr = document.getElementById("form-register");
+      fl.hidden = !isLogin; fl.setAttribute("aria-hidden", String(!isLogin));
+      fr.hidden = isLogin; fr.setAttribute("aria-hidden", String(isLogin));
+      document.querySelectorAll('#auth-seg [role="tab"]').forEach(function (b) {
+        b.setAttribute("aria-selected", String(b.dataset.v === tab));
+      });
       Seg.select(document.getElementById("auth-seg"), tab);
-      var f = document.getElementById(isLogin ? "form-login" : "form-register");
+      var f = isLogin ? fl : fr;
       f.style.animation = "none"; void f.offsetWidth; f.style.animation = "rise .5s var(--ease-out) both";
     }
-    function togglePw() {
-      var i = document.getElementById("login-password"), ic = document.querySelector("#pw-ic use");
+    function togglePw(inputId, iconId, btn) {
+      var i = document.getElementById(inputId || "login-password"), ic = document.querySelector("#" + (iconId || "pw-ic") + " use");
       var show = i.type === "password";
       i.type = show ? "text" : "password";
-      ic.setAttribute("href", show ? "#i-eye-off" : "#i-eye");
+      if (ic) ic.setAttribute("href", show ? "#i-eye-off" : "#i-eye");
+      if (btn) {
+        btn.setAttribute("aria-label", show ? "Sembunyikan kata sandi" : "Tampilkan kata sandi");
+        btn.setAttribute("aria-pressed", String(show));
+      }
     }
     document.querySelectorAll("form").forEach(function (f) {
       f.addEventListener("submit", function () {
@@ -130,8 +139,7 @@
         if (b) b.dataset.state = "loading";
       });
     });
-    {% if success %}switchAuth("login");{% endif %}
-    {% if error and request.form.get("full_name") %}switchAuth("register");{% endif %}
+    {% if active_tab == 'register' or (error and request.form.get("full_name")) %}switchAuth("register");{% elif success %}switchAuth("login");{% endif %}
   </script>
 </body>
 </html>

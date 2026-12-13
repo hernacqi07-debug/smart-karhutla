@@ -396,16 +396,18 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
             return render_template("login.html", error="Email atau kata sandi salah.")
         return render_template("login.html")
 
-    @app.route("/register", methods=["POST"])
+    @app.route("/register", methods=["GET", "POST"])
     def register() -> Any:
+        if request.method == "GET":
+            return render_template("login.html", active_tab="register")
         identifier = request.form.get("email") or request.form.get("username") or ""
         password = request.form.get("password", "")
         full_name = request.form.get("full_name", "") or identifier
-        role = request.form.get("role", "warga")
-        ok, msg = create_user(identifier, password, full_name, role, db_path)
+        # Public self-registration is strictly restricted to 'warga' (BUG-001)
+        ok, msg = create_user(identifier, password, full_name, "warga", db_path)
         if ok:
-            return render_template("login.html", success=f"{msg} Silakan login.")
-        return render_template("login.html", error=msg)
+            return render_template("login.html", success=f"{msg} Silakan login.", active_tab="login")
+        return render_template("login.html", error=msg, active_tab="register")
 
     @app.route("/logout")
     def logout() -> Any:
@@ -753,6 +755,8 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
 
         if not unit_name or not area_target:
             return jsonify({"error": "Nama unit dan target wilayah wajib diisi."}), 400
+        if not re.match(r"^(?:[01]\d|2[0-3]):[0-5]\d\s*[-–]\s*(?:[01]\d|2[0-3]):[0-5]\d(?:\s*WIB)?$", schedule_time):
+            return jsonify({"error": "Format jam patroli tidak valid. Gunakan format HH:MM - HH:MM WIB (00:00 - 23:59)."}), 400
 
         conn = get_connection(db_path)
         try:
@@ -1163,7 +1167,8 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
             end_node = data.get("end", "C")
             if op == "dijkstra":
                 res = engine.lab_graph.dijkstra_shortest_path(start_node, end_node)
-                return jsonify({"result": f"Dijkstra {start_node}→{end_node}: {res['path']} ({res['total_distance_km']} km)", "route": res})
+                route_txt = " → ".join(res["path"]) if res["path"] else "Tidak ada jalur"
+                return jsonify({"result": f"Dijkstra {start_node}→{end_node}: {route_txt} ({res['total_distance_km']} km)", "route": res})
             if op == "bfs":
                 order = engine.lab_graph.bfs(start_node)
                 return jsonify({"result": f"BFS dari {start_node}: {' → '.join(order)}"})
@@ -1172,6 +1177,18 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
                 return jsonify({"result": f"DFS Rekursif dari {start_node}: {' → '.join(order)}"})
 
         return jsonify({"error": "Operasi Lab tidak dikenali."}), 400
+
+    @app.errorhandler(404)
+    def handle_404(_err: Any) -> Any:
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Endpoint tidak ditemukan."}), 404
+        return render_template("error.html", code=404, title="Halaman tidak ditemukan", message="Alamat yang Anda buka tidak tersedia atau sudah dipindahkan."), 404
+
+    @app.errorhandler(405)
+    def handle_405(_err: Any) -> Any:
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Metode HTTP tidak diizinkan."}), 405
+        return render_template("error.html", code=405, title="Metode tidak diizinkan", message="Permintaan ini tidak didukung untuk halaman tersebut."), 405
 
     return app
 

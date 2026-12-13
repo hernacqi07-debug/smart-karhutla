@@ -3,8 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="description" content="Smart Karhutla Indonesia — Pusat pemantauan titik api, antrean laporan, wilayah terdampak, jadwal patroli, dan optimasi rute evakuasi." />
   <meta name="color-scheme" content="light dark" />
   <title>Smart Karhutla Indonesia</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <script>
     (function () {
       try {
@@ -74,11 +76,15 @@
     <div class="main">
       <header class="toolbar">
         <div class="toolbar-l">
-          <h2 id="page-title">Ringkasan</h2>
+          <span id="page-title" class="toolbar-title">Ringkasan</span>
           <span class="pres-only badge pine" hidden>Mode Presentasi</span>
         </div>
         <div class="toolbar-r">
           <span class="status-pill"><span class="dot live"></span><span><span class="t-long">Status nasional: </span>Siaga Darurat</span></span>
+          {% if user.role == 'admin' %}
+          <button type="button" class="icon-btn mobile-only" onclick="togglePresentationMode()" aria-label="Mode presentasi" title="Mode presentasi"><svg class="ic sm"><use href="#i-eye"/></svg></button>
+          <button type="button" class="icon-btn mobile-only pres-only" onclick="switchTab('lab')" aria-label="Lab Struktur Data" title="Lab Struktur Data" hidden><svg class="ic sm"><use href="#i-terminal"/></svg></button>
+          {% endif %}
           <button type="button" class="icon-btn theme-btn" onclick="cycleTheme(this)" aria-label="Ganti tema" title="Ganti tema"><svg class="ic theme-ic"><use href="#i-sun"/></svg></button>
           <a href="/logout" class="icon-btn mobile-only" aria-label="Keluar"><svg class="ic sm"><use href="#i-exit"/></svg></a>
         </div>
@@ -235,10 +241,13 @@
                     <span class="btn-state"><span class="spinner st-spin"></span><span class="st-done"><svg class="ic"><use href="#i-check"/></svg></span></span>
                   </button>
                   <div id="route-result"></div>
-                  <div>
-                    <div class="sheet-label" style="margin-bottom:6px">Kondisi ruas jalan</div>
-                    <div id="edge-list"></div>
-                  </div>
+                  <details class="edge-details">
+                    <summary class="sheet-label" style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;list-style:none">
+                      <span>Kondisi ruas jalan</span>
+                      <svg class="ic sm edge-chev"><use href="#i-chev-r"/></svg>
+                    </summary>
+                    <div id="edge-list" style="margin-top:8px"></div>
+                  </details>
                 </div>
               </div>
 
@@ -433,11 +442,11 @@
             <div class="span-7 card card-pad stack" style="gap:14px">
               <div class="card-head" style="margin:0"><div class="card-title">Panel Kontrol ESP32-WROOM-32 · LoRa SX1278</div><span class="badge ok">Virtual Node</span></div>
               <div class="field"><label for="iot-node">Titik Sensor / Lokasi</label><select id="iot-node" class="select" onchange="updateIotPreview()"></select></div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button type="button" class="btn btn-tonal sm" onclick="applyIotPreset('Normal',29,35,68,54)">Normal / Aman</button>
-                <button type="button" class="btn btn-tonal sm" onclick="applyIotPreset('Siaga',38,95,48,36)">Siaga</button>
-                <button type="button" class="btn btn-tonal sm" onclick="applyIotPreset('Asap Tebal',47,210,32,22)">Asap Tebal</button>
-                <button type="button" class="btn btn-fire sm" onclick="applyIotPreset('Kebakaran Aktif',62,420,18,12)">Kebakaran Aktif</button>
+              <div class="iot-presets" style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-tonal sm is-active" data-preset="Normal" onclick="applyIotPreset('Normal',29,35,68,54)">Normal / Aman</button>
+                <button type="button" class="btn btn-tonal sm" data-preset="Siaga" onclick="applyIotPreset('Siaga',38,95,48,36)">Siaga</button>
+                <button type="button" class="btn btn-tonal sm" data-preset="Asap Tebal" onclick="applyIotPreset('Asap Tebal',47,210,32,22)">Asap Tebal</button>
+                <button type="button" class="btn btn-tonal sm" data-preset="Kebakaran Aktif" onclick="applyIotPreset('Kebakaran Aktif',62,420,18,12)">Kebakaran Aktif</button>
               </div>
               <div class="form-grid">
                 <div class="field"><label for="iot-temp">Suhu DHT22 (<span id="iot-temp-v">29</span>°C)</label><input id="iot-temp" type="range" min="20" max="85" value="29" oninput="updateIotPreview()" /></div>
