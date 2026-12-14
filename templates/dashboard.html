@@ -678,8 +678,8 @@
             </div>
             <div class="card card-pad stack" style="gap:12px">
               <div class="card-head" style="margin:0"><div class="card-title">Linked List</div><span class="badge mono">O(1) / O(n)</span></div>
-              <div style="display:flex;gap:8px"><input id="lab-ll-val" class="input sm" placeholder="Label atau ID hapus" /><button type="button" class="btn btn-tonal sm" onclick="labAction('linked_list','insert_last','lab-ll-val')">+Last</button><button type="button" class="btn btn-primary sm" onclick="labAction('linked_list','insert_first','lab-ll-val')">+First</button></div>
-              <div style="display:flex;gap:8px"><button type="button" class="btn btn-tonal sm" style="flex:1" onclick="labAction('linked_list','next_repeat')">Next repeat</button><button type="button" class="btn btn-danger sm" style="flex:1" onclick="labAction('linked_list','delete_id','lab-ll-val')">Delete ID</button></div>
+              <div style="display:flex;gap:8px"><input id="lab-ll-val" class="input sm" placeholder="Label baru / ID (opsional)" /><button type="button" class="btn btn-tonal sm" onclick="labAction('linked_list','insert_last','lab-ll-val')">+Last</button><button type="button" class="btn btn-primary sm" onclick="labAction('linked_list','insert_first','lab-ll-val')">+First</button></div>
+              <div style="display:flex;gap:8px"><button type="button" class="btn btn-tonal sm" style="flex:1" onclick="labAction('linked_list','next_repeat')">Next repeat</button><button type="button" class="btn btn-danger sm" style="flex:1" title="Kosongkan input untuk hapus node CUR" onclick="labAction('linked_list','delete_id','lab-ll-val')">Delete CUR</button></div>
               <div class="lab-view" id="lab-ll-view"></div>
             </div>
             <div class="card card-pad stack" style="gap:12px">

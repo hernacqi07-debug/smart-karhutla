@@ -1151,8 +1151,14 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
                 nxt = engine.lab_list.next_repeat()
                 return jsonify({"result": f"Repeat Cursor → {nxt['label'] if nxt else 'Kosong'}", "items": engine.lab_list.display()})
             if op == "delete_id":
+                if not val:
+                    cur = engine.lab_list.current_patrol()
+                    if cur is None:
+                        return jsonify({"error": "Linked List kosong."}), 404
+                    rem = engine.lab_list.delete(cur["id"])
+                    return jsonify({"result": f"Delete CUR (#{cur['id']} {cur['label']}): {'Berhasil' if rem else 'Tidak ditemukan'}", "items": engine.lab_list.display()})
                 if not val.isdigit() or int(val) <= 0:
-                    return jsonify({"error": "Masukkan angka ID patroli yang valid (contoh: 1)."}), 400
+                    return jsonify({"error": "Masukkan angka ID patroli yang valid (contoh: 1), atau kosongkan untuk hapus CUR."}), 400
                 target_id = int(val)
                 rem = engine.lab_list.delete(target_id)
                 return jsonify({"result": f"Delete ID {target_id}: {'Berhasil' if rem else 'Tidak ditemukan'}", "items": engine.lab_list.display()})
