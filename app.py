@@ -1151,14 +1151,20 @@ def create_app(db_path: str = DEFAULT_DB_PATH) -> Flask:
                 nxt = engine.lab_list.next_repeat()
                 return jsonify({"result": f"Repeat Cursor → {nxt['label'] if nxt else 'Kosong'}", "items": engine.lab_list.display()})
             if op == "delete_id":
-                target_id = int(val) if val.isdigit() else 0
+                if not val.isdigit() or int(val) <= 0:
+                    return jsonify({"error": "Masukkan angka ID patroli yang valid (contoh: 1)."}), 400
+                target_id = int(val)
                 rem = engine.lab_list.delete(target_id)
                 return jsonify({"result": f"Delete ID {target_id}: {'Berhasil' if rem else 'Tidak ditemukan'}", "items": engine.lab_list.display()})
 
         elif structure == "tree":
             if op == "search":
+                if not val:
+                    return jsonify({"error": "Masukkan kata kunci wilayah untuk dicari."}), 400
                 matches = engine.lab_tree.search_recursive(val)
-                return jsonify({"result": f"Cari Rekursif '{val}': {len(matches)} simpul ditemukan", "matches": matches})
+                names = ", ".join(m["name"] for m in matches)
+                suffix = f" ({names})" if names else ""
+                return jsonify({"result": f"Cari Rekursif '{val}': {len(matches)} simpul ditemukan{suffix}", "matches": matches})
             if op == "preorder":
                 order = engine.lab_tree.traverse_preorder_recursive()
                 return jsonify({"result": " → ".join(n["name"] for n in order), "order": order})

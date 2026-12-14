@@ -336,14 +336,18 @@ async function deletePatrol(id) {
 
 /* ---------- 6. Lab struktur data ---------- */
 const cell = (t, cur) => `<div class="cell ${cur ? "cur" : ""}">${t}</div>`;
+let labBaseTreeHtml = "";
+let labBaseGraphHtml = "";
 async function loadLabState() {
   try {
     const d = await apiFetch("/api/lab/state");
     document.getElementById("lab-stack-view").innerHTML = d.stack.map((x, i) => cell((i === 0 ? "TOP → " : "") + esc(x.label))).join("") || cell("Kosong");
     document.getElementById("lab-queue-view").innerHTML = d.queue.map((x, i) => cell((i === 0 ? "FRONT → " : "") + esc(x.label))).join("") || cell("Kosong");
     document.getElementById("lab-ll-view").innerHTML = d.linked_list.map((x) => cell(`[#${esc(x.id)}] ${esc(x.label)} ${x.is_current ? "← CUR" : ""}`, x.is_current)).join("") || cell("Kosong");
-    document.getElementById("lab-tree-view").innerHTML = cell(`Total luas rekursif: <b>${esc(d.tree_total_area)} ha</b>`) + cell(`Preorder: ${esc(d.tree_preorder.map((n) => n.name).join(" → "))}`);
-    document.getElementById("lab-graph-view").innerHTML = cell(`Simpul: ${esc(d.graph.nodes.map((n) => `${n.id} (${n.name})`).join(", "))}`) + cell(`Sisi: ${esc(d.graph.edges.map((e) => `${e.src}↔${e.dst} (${e.distance_km}km)`).join(", "))}`);
+    labBaseTreeHtml = cell(`Total luas rekursif: <b>${esc(d.tree_total_area)} ha</b>`) + cell(`Preorder: ${esc(d.tree_preorder.map((n) => n.name).join(" → "))}`);
+    labBaseGraphHtml = cell(`Simpul: ${esc(d.graph.nodes.map((n) => `${n.id} (${n.name})`).join(", "))}`) + cell(`Sisi: ${esc(d.graph.edges.map((e) => `${e.src}↔${e.dst} (${e.distance_km}km)`).join(", "))}`);
+    document.getElementById("lab-tree-view").innerHTML = labBaseTreeHtml;
+    document.getElementById("lab-graph-view").innerHTML = labBaseGraphHtml;
   } catch (err) { showToast(err.message, true); }
 }
 async function labAction(structure, op, inputId = null) {
@@ -352,13 +356,33 @@ async function labAction(structure, op, inputId = null) {
     const res = await apiFetch("/api/lab/action", { method: "POST", body: JSON.stringify({ structure, op, value }) });
     document.getElementById("lab-output").textContent = res.result;
     if (inputId) document.getElementById(inputId).value = "";
-    loadLabState();
+    if (structure === "stack" && Array.isArray(res.items)) {
+      document.getElementById("lab-stack-view").innerHTML = res.items.map((x, i) => cell((i === 0 ? "TOP → " : "") + esc(x.label))).join("") || cell("Kosong");
+    } else if (structure === "queue" && Array.isArray(res.items)) {
+      document.getElementById("lab-queue-view").innerHTML = res.items.map((x, i) => cell((i === 0 ? "FRONT → " : "") + esc(x.label))).join("") || cell("Kosong");
+    } else if (structure === "linked_list" && Array.isArray(res.items)) {
+      document.getElementById("lab-ll-view").innerHTML = res.items.map((x) => cell(`[#${esc(x.id)}] ${esc(x.label)} ${x.is_current ? "← CUR" : ""}`, x.is_current)).join("") || cell("Kosong");
+    } else if (structure === "tree") {
+      let extra = "";
+      if (op === "search" && Array.isArray(res.matches)) {
+        extra = res.matches.length
+          ? res.matches.map((m) => cell(`Hasil: <b>${esc(m.name)}</b> (${esc(m.level)} · ${esc(m.burned_area_ha)} ha)`, true)).join("")
+          : cell("Hasil: Tidak ditemukan simpul yang cocok", true);
+      } else if (Array.isArray(res.order)) {
+        const label = op === "level_order" ? "Level-order" : "Preorder";
+        extra = cell(`${label}: <b>${esc(res.order.map((n) => n.name).join(" → "))}</b>`, true);
+      }
+      document.getElementById("lab-tree-view").innerHTML = extra + labBaseTreeHtml;
+    } else {
+      loadLabState();
+    }
   } catch (err) { showToast(err.message, true); }
 }
 async function labGraphOp(op) {
   try {
     const res = await apiFetch("/api/lab/action", { method: "POST", body: JSON.stringify({ structure: "graph", op, start: "A", end: "C" }) });
     document.getElementById("lab-output").textContent = res.result;
+    document.getElementById("lab-graph-view").innerHTML = cell(`<b>${esc(res.result)}</b>`, true) + labBaseGraphHtml;
     showToast(res.result, "info");
   }
   catch (err) { showToast(err.message, true); }

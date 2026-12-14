@@ -105,9 +105,9 @@
 
 /* ---------- Base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; overflow-x: hidden; }
+html { -webkit-text-size-adjust: 100%; overflow-x: clip; }
 body {
-  margin: 0; min-height: 100dvh; overflow-x: hidden; background: var(--bg); color: var(--text);
+  margin: 0; min-height: 100dvh; overflow-x: clip; background: var(--bg); color: var(--text);
   font: 400 14.5px/1.5 var(--font); letter-spacing: -.003em;
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
   transition: background-color .5s var(--ease-inout), color .5s var(--ease-inout);
